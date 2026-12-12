@@ -1,0 +1,36 @@
+:root { --bg:#f0f2f7; --card:#fff; --sunken:#f0f3f9; --ink:#131b2e; --muted:#53617a; --line:#e0e5ef; --solid:#101c32; --on:#fff; --danger:#b42318; color-scheme: light; }
+:root[data-theme="dark"] { --bg:#0a101d; --card:#141e33; --sunken:#0f1828; --ink:#e9eef8; --muted:#a6b4cc; --line:#233252; --solid:#f2f5fb; --on:#101c32; --danger:#ff9b92; color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --bg:#0a101d; --card:#141e33; --sunken:#0f1828; --ink:#e9eef8; --muted:#a6b4cc; --line:#233252; --solid:#f2f5fb; --on:#101c32; --danger:#ff9b92; color-scheme: dark; } }
+:root.big { font-size: 125%; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", sans-serif; -webkit-tap-highlight-color: transparent; overflow-wrap: anywhere; }
+header { padding: calc(env(safe-area-inset-top) + 14px) 16px 6px; max-width: 640px; margin: auto; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 640px; margin: auto; padding: 8px 14px calc(96px + env(safe-area-inset-bottom)); }
+h1 { font-size: 1.5rem; margin: 4px 0; } h2 { font-size: 1.05rem; margin: 0 0 8px; } p { margin: 6px 0; }
+small { display: block; color: var(--muted); font-size: .84rem; }
+.muted { color: var(--muted); } .small { font-size: .84rem; } .pre { white-space: pre-wrap; }
+.card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 16px; color: inherit; text-decoration: none; }
+.hero { display: grid; gap: 4px; padding: 22px 20px; border-radius: 26px; color: #fff; text-decoration: none; background: linear-gradient(135deg, #27376a, #101c32 55%, #11433f); }
+.hero small { color: #c9d4ee; } .hero strong { font-size: 1.6rem; line-height: 1.25; }
+.stack { display: grid; gap: 10px; }
+form { display: grid; gap: 10px; margin-top: 10px; }
+.field { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; margin-top: 4px; }
+input:not([type="checkbox"]), textarea { width: 100%; min-height: 48px; padding: 10px 14px; font: inherit; color: var(--ink); background: var(--sunken); border: 1.5px solid var(--line); border-radius: 15px; }
+input[type="checkbox"] { width: 24px; height: 24px; flex: none; }
+.btn, .seg button { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 20px; border: 1px solid var(--line); border-radius: 999px; font: 600 .95rem/1.3 inherit; font-family: inherit; text-decoration: none; cursor: pointer; background: var(--sunken); color: var(--ink); }
+.btn.primary, .seg button[aria-pressed="true"] { background: var(--solid); color: var(--on); border-color: var(--solid); }
+.btn.danger { background: transparent; color: var(--danger); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.row .row { flex: 1; border: 0; padding: 0; min-width: 0; }
+.row:last-of-type { border-bottom: 0; }
+.grow { flex: 1; min-width: 0; } .done { text-decoration: line-through; color: var(--muted); }
+.chip { flex: none; font-size: .76rem; font-weight: 700; background: var(--sunken); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.chip:empty { display: none; }
+.x { flex: none; width: 44px; height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 1rem; cursor: pointer; }
+nav { position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); max-width: 620px; margin: auto; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 26px; padding: 6px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+nav a { display: grid; justify-items: center; align-content: center; min-height: 52px; border-radius: 20px; color: var(--muted); text-decoration: none; font-size: .72rem; font-weight: 700; text-align: center; line-height: 1.25; }
+nav a span { font-size: 1.15rem; }
+nav a[aria-current="page"] { background: var(--solid); color: var(--on); }
+:focus-visible { outline: 2px solid #3563e9; outline-offset: 2px; }
