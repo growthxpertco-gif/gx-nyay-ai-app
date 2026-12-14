@@ -34,3 +34,8 @@ nav a { display: grid; justify-items: center; align-content: center; min-height:
 nav a span { font-size: 1.15rem; }
 nav a[aria-current="page"] { background: var(--solid); color: var(--on); }
 :focus-visible { outline: 2px solid #3563e9; outline-offset: 2px; }
+.seg.scroll { flex-wrap: nowrap; overflow-x: auto; min-width: 0; padding-bottom: 4px; }
+.seg.scroll button { flex: none; min-height: 44px; }
+.law summary { display: flex; gap: 10px; align-items: center; min-height: 40px; cursor: pointer; list-style: none; }
+.law summary::-webkit-details-marker { display: none; }
+input[type="search"] { font-size: 1.05rem; }

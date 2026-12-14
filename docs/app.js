@@ -188,12 +188,44 @@ async function caseView(id) {
   ];
 }
 
-function glossary() {
-  const col = 1 + Math.max(0, LANGS.findIndex((l) => l[0] === pref("lang", "en")));
-  const list = h("div", { class: "stack" });
-  const fill = (q = "") => list.replaceChildren(...GLOSSARY.filter((g) => (g[0] + g[1] + g[col]).toLowerCase().includes(q.toLowerCase())).map((g) => card(g[0], h("p", {}, g[col]))));
+// ---- laws ----
+const SECTIONS = ACTS.flatMap((a) => a.list.trim().split("\n").map((line) => {
+  const [num, title, text, pair] = line.split("|");
+  const act = a.id === "Evidence" ? "BSA" : a.id;
+  // Grouped tabs carry the act in the number, for example "HMA 13".
+  const grouped = ["Property", "Family", "Civil", "Other"].includes(a.id);
+  return { group: a.id, act: grouped ? num.slice(0, num.lastIndexOf(" ")) : act, num: grouped ? num.slice(num.lastIndexOf(" ") + 1) : num, title, text, pair, actName: a.name };
+}));
+const lawQuery = { q: "", group: "" };
+function findLaws(q, group) {
+  const words = q.toLowerCase().replace(/\b(section|sec|article|dhara|धारा|ধারা)\b\.?/g, " ").trim().split(/\s+/).filter(Boolean);
+  const num = words.find((w) => /^\d/.test(w));
+  const rest = words.filter((w) => w !== num);
+  const hits = SECTIONS.filter((s) => (!group || s.group === group)
+    && (!num || s.num.toLowerCase().startsWith(num))
+    && rest.every((w) => `${s.act} ${s.num} ${s.title} ${s.text}`.toLowerCase().includes(w)));
+  // With a number typed: the exact section first, then in number order.
+  return num ? hits.sort((x, y) => (y.num === num) - (x.num === num) || parseInt(x.num, 10) - parseInt(y.num, 10) || x.num.localeCompare(y.num)) : hits;
+}
+function laws() {
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  const row = (s) => h("details", { class: "card law" },
+    h("summary", {}, h("span", { class: "chip" }, `${s.act} ${s.num}`), h("strong", {}, s.title)),
+    h("p", {}, s.text), h("small", {}, s.actName),
+    s.pair ? h("small", {}, `${t(["IPC", "CrPC"].includes(s.act) ? "newLaw" : "oldLaw")}: ${s.pair}`) : null);
+  const fill = () => {
+    const hits = findLaws(lawQuery.q, lawQuery.group);
+    const shown = hits.slice(0, 60);
+    list.replaceChildren(...[h("p", { class: "muted small" }, t(hits.length ? "suggest" : "noLaw")), ...shown.map(row),
+      hits.length > shown.length ? h("p", { class: "muted small" }, t("moreLaws", hits.length - shown.length)) : null].filter(Boolean));
+    if (hits.length === 1) list.querySelector("details").open = true;
+  };
+  const tabs = h("div", { class: "seg scroll", role: "group", "aria-label": t("laws") }, [["", t("allLaws")], ...ACTS.map((a) => [a.id, a.id])].map(([id, name]) =>
+    h("button", { type: "button", "aria-pressed": String(lawQuery.group === id), onclick: (e) => { lawQuery.group = id; [...tabs.children].forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); fill(); } }, name)));
   fill();
-  return [h("h1", {}, t("words")), h("input", { type: "search", "aria-label": t("search"), placeholder: t("search"), oninput: (e) => fill(e.target.value) }), list];
+  return [h("h1", {}, t("laws")),
+    h("input", { type: "search", value: lawQuery.q, "aria-label": t("search"), placeholder: t("search"), autocomplete: "off", oninput: (e) => { lawQuery.q = e.target.value; fill(); } }),
+    tabs, h("p", { class: "muted small" }, t("lawWarn", SECTIONS.length)), list];
 }
 
 function settings() {
@@ -229,11 +261,11 @@ let turn = 0;
 async function render() {
   const mine = ++turn;
   const [page, id] = location.hash.slice(1).split("/");
-  const view = page === "cases" ? await caseList() : page === "case" ? await caseView(id) : page === "new" ? await caseForm() : page === "edit" ? await caseForm(id) : page === "words" ? glossary() : page === "settings" ? settings() : await home();
+  const view = page === "cases" ? await caseList() : page === "case" ? await caseView(id) : page === "new" ? await caseForm() : page === "edit" ? await caseForm(id) : page === "laws" ? laws() : page === "settings" ? settings() : await home();
   if (mine !== turn) return;
   const y = scrollY;
   document.getElementById("main").replaceChildren(...view.flat().filter(Boolean));
-  document.getElementById("nav").replaceChildren(...[["home", "⌂"], ["cases", "▤"], ["words", "Aa"], ["settings", "⚙"]].map(([k, icon]) =>
+  document.getElementById("nav").replaceChildren(...[["home", "⌂"], ["cases", "▤"], ["laws", "§"], ["settings", "⚙"]].map(([k, icon]) =>
     h("a", { href: "#" + k, "aria-current": (page || "home") === k ? "page" : false }, h("span", { "aria-hidden": "true" }, icon), t(k))));
   scrollTo(0, render.hash === location.hash ? y : 0);
   render.hash = location.hash;
