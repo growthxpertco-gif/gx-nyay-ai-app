@@ -1,5 +1,5 @@
 // Serve the app from the phone first, so it opens with no network. A new version is fetched in the background.
-const CACHE = "nyay-phone-1.3.0";
+const CACHE = "nyay-phone-1.4.0";
 const FILES = ["./", "index.html", "style.css", "words.js", "laws.js", "official.js", "update.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

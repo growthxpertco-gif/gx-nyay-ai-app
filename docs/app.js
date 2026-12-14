@@ -202,9 +202,12 @@ const SECTIONS = ACTS.flatMap((a) => {
   if (!official) return rows;
   const byNum = new Map(rows.map((r) => [r.num, r]));
   for (const line of official) {
-    const [num, heading, extra] = line.split("|");
+    const [num, heading, extra, more] = line.split("|");
     const row = byNum.get(num) || { group: a.id, act, num, actName: a.name };
-    byNum.set(num, Object.assign(row, { heading, title: heading }, a.id === "IPC" ? { words: extra } : extra ? { pair: `${a.id === "BNSS" ? "CrPC" : "BNSS"} ${extra}` } : {}));
+    // The fourth field (third for other laws) holds the matching section numbers in the other code.
+    const other = { BNS: "IPC", IPC: "BNS", BNSS: "CrPC", CrPC: "BNSS" }[a.id];
+    const match = [...new Set([...(row.pair?.replace(/^[A-Za-z]+ /, "").split(", ") || []), ...((a.id === "IPC" ? more : extra) || "").split(", ")])].filter(Boolean);
+    byNum.set(num, Object.assign(row, { heading, title: heading }, a.id === "IPC" ? { words: extra } : {}, match.length ? { pair: `${other} ${match.join(", ")}` } : {}));
   }
   return [...byNum.values()].sort((x, y) => parseInt(x.num, 10) - parseInt(y.num, 10) || x.num.localeCompare(y.num));
 });
