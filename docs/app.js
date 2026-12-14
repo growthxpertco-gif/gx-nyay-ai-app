@@ -189,13 +189,25 @@ async function caseView(id) {
 }
 
 // ---- laws ----
-const SECTIONS = ACTS.flatMap((a) => a.list.trim().split("\n").map((line) => {
-  const [num, title, text, pair] = line.split("|");
+// Official headings (and, for the IPC, the law's own words) come from official.js. Simple notes are the hand-written ones in laws.js.
+const SECTIONS = ACTS.flatMap((a) => {
   const act = a.id === "Evidence" ? "BSA" : a.id;
   // Grouped tabs carry the act in the number, for example "HMA 13".
   const grouped = ["Property", "Family", "Civil", "Other"].includes(a.id);
-  return { group: a.id, act: grouped ? num.slice(0, num.lastIndexOf(" ")) : act, num: grouped ? num.slice(num.lastIndexOf(" ") + 1) : num, title, text, pair, actName: a.name };
-}));
+  const rows = a.list.trim().split("\n").map((line) => {
+    const [num, title, note, pair] = line.split("|");
+    return { group: a.id, act: grouped ? num.slice(0, num.lastIndexOf(" ")) : act, num: grouped ? num.slice(num.lastIndexOf(" ") + 1) : num, title, note, pair, actName: a.name };
+  });
+  const official = OFFICIAL[a.id];
+  if (!official) return rows;
+  const byNum = new Map(rows.map((r) => [r.num, r]));
+  for (const line of official) {
+    const [num, heading, extra] = line.split("|");
+    const row = byNum.get(num) || { group: a.id, act, num, actName: a.name };
+    byNum.set(num, Object.assign(row, { heading, title: heading }, a.id === "IPC" ? { words: extra } : extra ? { pair: `${a.id === "BNSS" ? "CrPC" : "BNSS"} ${extra}` } : {}));
+  }
+  return [...byNum.values()].sort((x, y) => parseInt(x.num, 10) - parseInt(y.num, 10) || x.num.localeCompare(y.num));
+});
 const lawQuery = { q: "", group: "" };
 function findLaws(q, group) {
   const words = q.toLowerCase().replace(/\b(section|sec|article|dhara|धारा|ধারা)\b\.?/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -203,7 +215,7 @@ function findLaws(q, group) {
   const rest = words.filter((w) => w !== num);
   const hits = SECTIONS.filter((s) => (!group || s.group === group)
     && (!num || s.num.toLowerCase().startsWith(num))
-    && rest.every((w) => `${s.act} ${s.num} ${s.title} ${s.text}`.toLowerCase().includes(w)));
+    && rest.every((w) => `${s.act} ${s.num} ${s.title} ${s.note || ""} ${s.words || ""}`.toLowerCase().includes(w)));
   // With a number typed: the exact section first, then in number order.
   return num ? hits.sort((x, y) => (y.num === num) - (x.num === num) || parseInt(x.num, 10) - parseInt(y.num, 10) || x.num.localeCompare(y.num)) : hits;
 }
@@ -211,7 +223,10 @@ function laws() {
   const list = h("div", { class: "stack", "aria-live": "polite" });
   const row = (s) => h("details", { class: "card law" },
     h("summary", {}, h("span", { class: "chip" }, `${s.act} ${s.num}`), h("strong", {}, s.title)),
-    h("p", {}, s.text), h("small", {}, s.actName),
+    s.note ? [h("small", {}, t("simpleNote")), h("p", {}, s.note)] : null,
+    s.words ? [h("small", {}, t("lawWords")), h("p", {}, s.words)] : null,
+    s.heading && !s.words && !s.note ? h("p", { class: "muted" }, t("headingOnly")) : null,
+    h("small", {}, s.actName),
     s.pair ? h("small", {}, `${t(["IPC", "CrPC"].includes(s.act) ? "newLaw" : "oldLaw")}: ${s.pair}`) : null);
   const fill = () => {
     const hits = findLaws(lawQuery.q, lawQuery.group);
