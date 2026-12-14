@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data:; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: https://api.github.com; object-src 'none'; base-uri 'self'">
 <meta name="theme-color" content="#101c32">
 <title>GX Nyay AI</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -15,9 +15,10 @@
 <header><strong>GX Nyay AI</strong></header>
 <main id="main"></main>
 <nav id="nav" aria-label="Main"></nav>
-<script>window.VERSION = "1.1.0";</script>
+<script>window.VERSION = "1.2.0";</script>
 <script src="words.js"></script>
 <script src="laws.js"></script>
+<script src="update.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

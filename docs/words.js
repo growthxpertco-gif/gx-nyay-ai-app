@@ -1,5 +1,17 @@
 // Every screen sentence as [English, Hinglish, Hindi, Bengali]. Drafts: no native speaker has reviewed them.
 const W = {
+  updateTitle: ["New update available", "Naya update aaya hai", "नया अपडेट आया है", "নতুন আপডেট এসেছে"],
+  updateReady: ["Version {n} is ready. Your cases stay as they are.", "Version {n} taiyaar hai. Aapke case waise hi rahenge.", "संस्करण {n} तैयार है। आपके केस वैसे ही रहेंगे।", "সংস্করণ {n} প্রস্তুত। আপনার কেস যেমন আছে তেমনই থাকবে।"],
+  updateNow: ["Update now", "Abhi update karein", "अभी अपडेट करें", "এখনই আপডেট করুন"],
+  later: ["Later", "Baad mein", "बाद में", "পরে"],
+  downloading: ["Downloading", "Download ho raha hai", "डाउनलोड हो रहा है", "ডাউনলোড হচ্ছে"],
+  tapInstall: ["Downloaded. Android will now ask you: tap Update. If it asks for permission, allow it, come back and tap Install.", "Download ho gaya. Ab Android poochega: Update dabayein. Permission maange to Allow karein, wapas aakar Install dabayein.", "डाउनलोड हो गया। अब Android पूछेगा: Update दबाएँ। अनुमति माँगे तो Allow करें, वापस आकर Install दबाएँ।", "ডাউনলোড হয়েছে। এবার Android জিজ্ঞেস করবে: Update চাপুন। অনুমতি চাইলে Allow করুন, ফিরে এসে Install চাপুন।"],
+  install: ["Install", "Install karein", "इंस्टॉल करें", "ইনস্টল করুন"],
+  tryAgain: ["Try again", "Dobara koshish karein", "फिर कोशिश करें", "আবার চেষ্টা করুন"],
+  updateFailed: ["The update did not finish. Check your internet and try again.", "Update poora nahi hua. Internet check karke dobara karein.", "अपडेट पूरा नहीं हुआ। इंटरनेट देखकर फिर कोशिश करें।", "আপডেট শেষ হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।"],
+  checkUpdate: ["Check for update", "Update check karein", "अपडेट जाँचें", "আপডেট দেখুন"],
+  upToDate: ["You have the newest version.", "Aapke paas sabse naya version hai.", "आपके पास सबसे नया संस्करण है।", "আপনার কাছে নতুনতম সংস্করণ আছে।"],
+  noNet: ["Could not check. Turn on the internet and try again.", "Check nahi ho paaya. Internet on karke dobara karein.", "जाँच नहीं हो पाई। इंटरनेट चालू करके फिर कोशिश करें।", "দেখা গেল না। ইন্টারনেট চালু করে আবার চেষ্টা করুন।"],
   home: ["Home", "Home", "होम", "হোম"],
   cases: ["My cases", "Mere case", "मेरे केस", "আমার কেস"],
   laws: ["Laws", "Kanoon", "कानून", "আইন"],
@@ -59,7 +71,7 @@ const W = {
   remind: ["Remind me about court dates", "Tareekh ki yaad dilayein", "तारीख़ की याद दिलाएँ", "তারিখ মনে করিয়ে দিন"],
   remindNote: ["A phone alert the evening before and the morning of each date.", "Har tareekh se ek shaam pehle aur usi subah phone alert.", "हर तारीख़ से एक शाम पहले और उसी सुबह फ़ोन अलर्ट।", "প্রতিটি তারিখের আগের সন্ধ্যায় ও সেই সকালে ফোনে সতর্কবার্তা।"],
   remindTitle: ["Court date", "Court ki tareekh", "कोर्ट की तारीख़", "আদালতের তারিখ"],
-  about: ["This app works without internet. Nothing you type is sent anywhere. It helps you keep your case in order. It is not legal advice and does not replace your lawyer. Dates are only what you type in; it does not check the court.", "Yeh app bina internet chalta hai. Aapka likha kahin nahi bheja jaata. Yeh case ko sambhal kar rakhne mein madad karta hai. Yeh kanooni salah nahi hai aur vakil ki jagah nahi leta. Tareekhein wahi hain jo aap likhte hain; court se check nahi hotin.", "यह ऐप बिना इंटरनेट चलता है। आपका लिखा कहीं नहीं भेजा जाता। यह केस को संभालकर रखने में मदद करता है। यह कानूनी सलाह नहीं है और वकील की जगह नहीं लेता। तारीख़ें वही हैं जो आप लिखते हैं; कोर्ट से जाँची नहीं जातीं।", "এই অ্যাপ ইন্টারনেট ছাড়াই চলে। আপনার লেখা কোথাও পাঠানো হয় না। এটি কেস গুছিয়ে রাখতে সাহায্য করে। এটি আইনি পরামর্শ নয় এবং উকিলের বিকল্প নয়। তারিখ শুধু আপনি যা লেখেন; আদালত থেকে যাচাই হয় না।"],
+  about: ["This app works without internet. Nothing you type is sent anywhere. Internet is used only to look for app updates. It helps you keep your case in order. It is not legal advice and does not replace your lawyer. Dates are only what you type in; it does not check the court.", "Yeh app bina internet chalta hai. Aapka likha kahin nahi bheja jaata. Internet sirf app update dekhne ke liye lagta hai. Yeh case ko sambhal kar rakhne mein madad karta hai. Yeh kanooni salah nahi hai aur vakil ki jagah nahi leta. Tareekhein wahi hain jo aap likhte hain; court se check nahi hotin.", "यह ऐप बिना इंटरनेट चलता है। आपका लिखा कहीं नहीं भेजा जाता। इंटरनेट सिर्फ़ ऐप अपडेट देखने के लिए लगता है। यह केस को संभालकर रखने में मदद करता है। यह कानूनी सलाह नहीं है और वकील की जगह नहीं लेता। तारीख़ें वही हैं जो आप लिखते हैं; कोर्ट से जाँची नहीं जातीं।", "এই অ্যাপ ইন্টারনেট ছাড়াই চলে। আপনার লেখা কোথাও পাঠানো হয় না। ইন্টারনেট শুধু অ্যাপ আপডেট দেখতে লাগে। এটি কেস গুছিয়ে রাখতে সাহায্য করে। এটি আইনি পরামর্শ নয় এবং উকিলের বিকল্প নয়। তারিখ শুধু আপনি যা লেখেন; আদালত থেকে যাচাই হয় না।"],
   getAndroid: ["Download the Android app", "Android app download karein", "Android ऐप डाउनलोड करें", "Android অ্যাপ ডাউনলোড করুন"],
   failed: ["Could not save. The phone may be out of space.", "Save nahi hua. Phone mein jagah kam ho sakti hai.", "सेव नहीं हुआ। फ़ोन में जगह कम हो सकती है।", "সেভ হয়নি। ফোনে জায়গা কম থাকতে পারে।"],
 };

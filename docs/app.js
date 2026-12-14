@@ -241,6 +241,10 @@ function settings() {
         if (box.checked) { const p = await window.Capacitor.Plugins.LocalNotifications.requestPermissions(); if (p.display !== "granted") { box.checked = false; localStorage.setItem("remind", "0"); } }
         await schedule();
       }) : null, native ? h("p", { class: "muted small" }, t("remindNote")) : null),
+    native ? card(null, btn(t("checkUpdate"), async (e) => {
+      const note = e.target.nextElementSibling; note.textContent = "…";
+      try { const u = await findUpdate(); note.textContent = u ? "" : t("upToDate"); if (u) showUpdate(u); } catch (err) { console.warn(err.message); note.textContent = t("noNet"); }
+    }), h("p", { class: "muted small", role: "status" })) : null,
     card(t("backup"), h("p", { class: "muted" }, t("backupWhy")), btn(t("backup"), () => backup().catch((e) => { console.error(e); alert(t("failed")); }), "primary"),
       h("label", { class: "field" }, h("span", {}, t("restore")), h("input", { type: "file", accept: ".json,application/json", onchange: (e) => e.target.files[0] && restore(e.target.files[0]).catch(() => alert(t("failed"))) }))),
     btn(t("eraseAll"), async () => { if (!confirm(t("delAsk"))) return; await write("cases", (s) => s.clear()); await write("files", (s) => s.clear()); await schedule(); go("#home"); }, "danger"),
@@ -277,5 +281,7 @@ async function render() {
   addEventListener("hashchange", render);
   await render();
   schedule();
+  checkForUpdate();
+  addEventListener("online", checkForUpdate);
   if (!native && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 })();
