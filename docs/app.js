@@ -42,7 +42,7 @@ function write(name, fn) {
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 // Cases saved by older versions of the app lack the newer lists; fill them in when reading.
-const norm = (c) => ({ type: "other", stage: "", lawyerPhone: "", costs: [], questions: [], prep: {}, have: {}, ...c, dates: c.dates || [], tasks: c.tasks || [], papers: c.papers || [] });
+const norm = (c) => ({ me: "", type: "other", stage: "", lawyerPhone: "", costs: [], questions: [], prep: {}, have: {}, ...c, dates: c.dates || [], tasks: c.tasks || [], papers: c.papers || [] });
 const cases = async () => (await all("cases")).map(norm);
 const getCase = async (id) => { const c = await get("cases", id); return c ? norm(c) : null; };
 async function saveCase(c) { await write("cases", (s) => s.put(c)); schedule(); }
@@ -73,6 +73,18 @@ const ICONS = {
   doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
   words: "M4 5h16v11H9l-5 4z",
   edit: "M4 20h4L19 9l-4-4L4 16z",
+  bell: "M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21a2 2 0 0 0 4 0",
+  card: "M3 6h18v12H3zM3 10h18M7 15h3",
+  db: "M12 4c4.4 0 8 1.1 8 2.5S16.4 9 12 9 4 7.9 4 6.5 7.6 4 12 4zM4 6.5v5C4 12.9 7.6 14 12 14s8-1.1 8-2.5v-5M4 11.5v5C4 17.9 7.6 19 12 19s8-1.1 8-2.5v-5",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.1",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5",
+  text: "M4 19L9 6l5 13M6 14h6M17 9v10M15 11l2-2 2 2",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
+  chev: "M9 5l7 7-7 7",
+  download: "M12 3v12M7 10l5 5 5-5M4 20h16",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -104,6 +116,25 @@ function sheet(title, ...kids) {
   document.body.append(d); d.showModal();
   return d;
 }
+
+// ---- profile, plan and alert choices: kept on the phone ----
+const getProfile = () => {
+  try { const p = JSON.parse(localStorage.getItem("profile") || "{}"); return { name: str(p.name, 100), phone: str(p.phone, 20), email: str(p.email, 120), city: str(p.city, 100) }; }
+  catch { return { name: "", phone: "", email: "", city: "" }; }
+};
+const setProfile = (p) => localStorage.setItem("profile", JSON.stringify(p));
+const alertOn = (k) => pref("alert_" + k, "1") === "1";
+const TRIAL_DAYS = 7;
+// The free trial counts from the first time the app was opened. It is kept on the phone only, so it is a guide and not a lock.
+function trial() {
+  let start = localStorage.getItem("trialStart");
+  if (!/^\d{4}-\d\d-\d\d$/.test(start || "") || Number.isNaN(Date.parse(start))) { start = today(); localStorage.setItem("trialStart", start); }
+  const used = Math.max(0, -daysTo(start)), left = Math.max(0, TRIAL_DAYS - used);
+  return { start, used: Math.min(used, TRIAL_DAYS), left, ended: left === 0 };
+}
+const trialText = (tr) => (tr.ended ? t("planEnded") : tr.left === 1 ? `${t("planFree")} · ${t("trialLeft1")}` : t("planChip", tr.left));
+const getRead = () => { try { return new Set(JSON.parse(localStorage.getItem("readNotes") || "[]")); } catch { return new Set(); } };
+const markRead = (ids) => { const r = getRead(); ids.forEach((i) => r.add(i)); localStorage.setItem("readNotes", JSON.stringify([...r].slice(-400))); };
 
 // ---- dates ----
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -154,8 +185,9 @@ const shareDate = (d) => shareText(t("shareText", `${nice(d.date)} · ${d.case.n
 
 async function backup() {
   const files = await Promise.all((await all("files")).map(async (f) => ({ id: f.id, data: await toDataUrl(f.blob) })));
-  const blob = new Blob([JSON.stringify({ app: "gx-nyay-ai", version: 2, cases: await all("cases"), files })], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ app: "gx-nyay-ai", version: 2, profile: getProfile(), cases: await all("cases"), files })], { type: "application/json" });
   await hand(blob, `nyay-backup-${today()}.json`);
+  localStorage.setItem("lastBackup", today());
 }
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
 const amountOf = (v) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 0; };
@@ -165,7 +197,7 @@ function cleanCase(c) {
   const keep = (obj, keys) => Object.fromEntries(Object.entries(obj && typeof obj === "object" ? obj : {}).slice(0, 500).map(([k, v]) => [str(k, 40), Object.fromEntries(keys.filter((x) => v?.[x] === true).map((x) => [x, true]))]));
   return {
     id: str(c?.id, 40) || uid(), name: str(c?.name, 200), court: str(c?.court, 200), number: str(c?.number, 100), other: str(c?.other, 200),
-    lawyer: str(c?.lawyer, 200), lawyerPhone: str(c?.lawyerPhone, 30), notes: str(c?.notes), type, stage: oneOf(c?.stage, FLOW[type], ""),
+    lawyer: str(c?.lawyer, 200), me: str(c?.me, 200), lawyerPhone: str(c?.lawyerPhone, 30), notes: str(c?.notes), type, stage: oneOf(c?.stage, FLOW[type], ""),
     dates: (c?.dates || []).filter((d) => validDate(d?.date)).map((d) => ({ id: str(d.id, 40) || uid(), date: d.date, what: str(d.what, 500), outcome: oneOf(d.outcome, OUTCOMES, undefined), summary: str(d.summary, 2000), skip: d.skip === true })),
     tasks: (c?.tasks || []).map((x) => ({ id: str(x?.id, 40) || uid(), text: str(x?.text, 500), done: !!x?.done })),
     papers: (c?.papers || []).map((p) => ({ id: str(p?.id, 40), name: str(p?.name, 200), type: str(p?.type, 100), cat: oneOf(p?.cat, CATS, "other") })),
@@ -184,6 +216,7 @@ async function restore(file) {
     await write("files", (s) => s.put({ id: str(f.id, 40), blob }));
   }
   for (const c of data.cases) await write("cases", (s) => s.put(cleanCase(c)));
+  if (data.profile && typeof data.profile === "object") setProfile({ name: str(data.profile.name, 100), phone: str(data.profile.phone, 20), email: str(data.profile.email, 120), city: str(data.profile.city, 100) });
   await schedule();
   alert(t("restored"));
   go("#home");
@@ -265,7 +298,9 @@ function outcomeSheet(c, d) {
 async function makeSummary(c) {
   const blocks = [{ kind: "title", text: c.name }, { kind: "small", text: [t("typeShort_" + c.type), c.court, c.number].filter(Boolean).join(" · ") }];
   const line = (label, v) => v && blocks.push({ kind: "p", text: `${label}: ${v}` });
-  line(t("other"), c.other); line(t("lawyer"), [c.lawyer, c.lawyerPhone].filter(Boolean).join(", ")); line(t("stage"), stageName(c));
+  const who = getProfile();
+  line(t("pdfFor"), [who.name, who.phone, who.email, who.city].filter(Boolean).join(", "));
+  line(t("me"), c.me); line(t("other"), c.other); line(t("lawyer"), [c.lawyer, c.lawyerPhone].filter(Boolean).join(", ")); line(t("stage"), stageName(c));
   const sorted = [...c.dates].sort((a, b) => a.date.localeCompare(b.date));
   const coming = sorted.filter((d) => daysTo(d.date) >= 0), earlier = sorted.filter((d) => daysTo(d.date) < 0).reverse();
   blocks.push({ kind: "h", text: t("allDates") });
@@ -301,7 +336,7 @@ const callLink = (c) => dial(c.lawyerPhone) ? h("a", { class: "pill", href: "tel
 async function home() {
   const list = await cases();
   const up = upcoming(list), next = up[0];
-  const out = [h("div", { class: "greet" }, h("h1", {}, t("hello")), h("p", { class: "muted" }, t("helloNote"))), quick(list)];
+  const out = [quick(list)];
 
   if (!list.length) {
     out.push(h("section", { class: "hero empty" }, h("small", {}, t("nextDate")), h("strong", {}, t("noDate"))),
@@ -384,6 +419,7 @@ async function caseForm(id) {
     go("#case/" + c.id);
   },
     field(t("caseName"), "name", c.name, "text", { required: true, maxlength: 200 }),
+    field(t("me"), "me", id ? c.me : c.me || getProfile().name, "text", { maxlength: 200, autocomplete: "name" }),
     select(t("caseType"), "type", TYPES.map((k) => [k, t("type_" + k)]), c.type),
     field(t("court"), "court", c.court), field(t("number"), "number", c.number),
     field(t("other"), "other", c.other), field(t("lawyer"), "lawyer", c.lawyer),
@@ -446,7 +482,7 @@ async function caseView(id) {
 
   return [
     h("div", { class: "casehead" }, avatar(c), h("div", { class: "grow" }, h("h1", {}, c.name), h("small", {}, [t("typeShort_" + c.type), c.court, c.number].filter(Boolean).join(" · ")),
-      c.other ? h("small", {}, `${t("other")}: ${c.other}`) : null, c.lawyer ? h("small", {}, `${t("lawyer")}: ${c.lawyer}`) : null)),
+      c.me ? h("small", {}, `${t("me")}: ${c.me}`) : null, c.other ? h("small", {}, `${t("other")}: ${c.other}`) : null, c.lawyer ? h("small", {}, `${t("lawyer")}: ${c.lawyer}`) : null)),
     h("div", { class: "acts" }, callLink(c), nextOne ? h("button", { type: "button", class: "pill", onclick: () => shareDate(nextOne) }, icon("share"), t("share")) : null,
       h("button", { type: "button", class: "pill", onclick: () => makeSummary(c).catch((e) => { console.error(e); alert(t("failed")); }) }, icon("doc"), t("makePdf")),
       h("a", { class: "pill", href: "#edit/" + c.id }, icon("edit"), t("edit"))),
@@ -539,29 +575,178 @@ function helpPage() {
     h("a", { class: "btn quiet", href: "#words" }, t("words"))];
 }
 
+const chevron = () => { const c = icon("chev"); c.setAttribute("class", "ic chev"); return c; };
+function srow(ic, label, sub, act, trailing) {
+  const kids = [h("span", { class: "sic" }, icon(ic)), h("span", { class: "txt" }, h("strong", {}, label), sub ? h("small", {}, sub) : null), trailing === undefined ? chevron() : trailing];
+  return typeof act === "string" ? h("a", { class: "srow", href: act }, ...kids) : h("button", { type: "button", class: "srow", onclick: act }, ...kids);
+}
+const toggleRow = (ic, label, key, on, onChange) => h("label", { class: "srow" }, h("span", { class: "sic" }, icon(ic)), h("span", { class: "txt" }, h("strong", {}, label)),
+  h("input", { type: "checkbox", class: "switch", role: "switch", checked: on, onchange: (e) => onChange(e.target) }));
+const group = (title, ...rows) => [title ? h("h2", { class: "gtitle" }, title) : null, h("section", { class: "card group" }, ...rows.filter(Boolean))];
+const pickSheet = (title, key, options, fallback) => {
+  const d = sheet(title, h("div", { class: "choices", role: "radiogroup", "aria-label": title }, options.map(([v, name]) =>
+    h("label", { class: "opt" }, h("input", { type: "radio", name: key, value: v, checked: pref(key, fallback) === v, onchange: () => { localStorage.setItem(key, v); look(); schedule(); d.close(); render(); } }), h("span", {}, name)))));
+};
+
 function settings() {
-  const choice = (label, key, options, fallback) => card(label, h("div", { class: "seg", role: "group", "aria-label": label },
-    options.map(([v, name]) => h("button", { type: "button", "aria-pressed": String(pref(key, fallback) === v), onclick: () => { localStorage.setItem(key, v); look(); schedule(); render(); } }, name))));
-  const check = (label, key, on) => h("label", { class: "row" }, h("input", { type: "checkbox", checked: pref(key) === "1", onchange: async (e) => { localStorage.setItem(key, e.target.checked ? "1" : "0"); await on?.(e.target); } }), h("span", { class: "grow" }, label));
+  const p = getProfile(), tr = trial();
+  const langName = LANGS[langIndex()][1], lookName = t({ auto: "auto", light: "light", dark: "dark" }[pref("theme", "auto")]);
+  const last = localStorage.getItem("lastBackup");
+  const status = h("small", { role: "status" });
   return [
     h("h1", {}, t("settings")),
-    choice(t("language"), "lang", LANGS, "en"),
-    choice(t("look"), "theme", [["auto", t("auto")], ["light", t("light")], ["dark", t("dark")]], "auto"),
-    card(null, check(t("bigText"), "big", look),
-      native ? check(t("remind"), "remind", async (box) => {
-        if (box.checked) { const p = await window.Capacitor.Plugins.LocalNotifications.requestPermissions(); if (p.display !== "granted") { box.checked = false; localStorage.setItem("remind", "0"); } }
+    h("a", { class: "card profilecard", href: "#profile" }, avatar({ name: p.name || "?" }),
+      h("span", { class: "grow" }, h("strong", {}, p.name || t("pAddDetails")), p.phone ? h("small", {}, p.phone) : null, h("span", { class: "planchip" }, trialText(tr))), chevron()),
+    ...group(t("sAccount"),
+      srow("user", t("sProfile"), p.name ? "" : t("pAddDetails"), "#profile"),
+      srow("card", t("sPlanRow"), trialText(tr), "#plan"),
+      srow("bell", t("notifications"), "", "#notifications"),
+      srow("bell", t("sAlertsRow"), "", "#alerts")),
+    ...group(t("sPrefs"),
+      srow("globe", t("sLangRow"), langName, () => pickSheet(t("chooseLang"), "lang", LANGS, "en")),
+      srow("sun", t("sLookRow"), lookName, () => pickSheet(t("chooseLook"), "theme", [["auto", t("auto")], ["light", t("light")], ["dark", t("dark")]], "auto")),
+      toggleRow("text", t("textSize"), "big", pref("big") === "1", (box) => { localStorage.setItem("big", box.checked ? "1" : "0"); look(); }),
+      native ? toggleRow("bell", t("remind"), "remind", pref("remind") === "1", async (box) => {
+        localStorage.setItem("remind", box.checked ? "1" : "0");
+        if (box.checked) { const r = await window.Capacitor.Plugins.LocalNotifications.requestPermissions(); if (r.display !== "granted") { box.checked = false; localStorage.setItem("remind", "0"); } }
         await schedule();
-      }) : null, native ? h("p", { class: "muted small" }, t("remindNote")) : null),
-    native ? card(null, btn(t("checkUpdate"), async (e) => {
-      const note = e.target.nextElementSibling; note.textContent = "…";
-      try { const u = await findUpdate(); note.textContent = u ? "" : t("upToDate"); if (u) showUpdate(u); } catch (err) { console.warn(err.message); note.textContent = t("noNet"); }
-    }), h("p", { class: "muted small", role: "status" })) : null,
-    card(t("backup"), h("p", { class: "muted" }, t("backupWhy")), btn(t("backup"), () => backup().catch((e) => { console.error(e); alert(t("failed")); }), "primary"),
-      h("label", { class: "field" }, h("span", {}, t("restore")), h("input", { type: "file", accept: ".json,application/json", onchange: (e) => e.target.files[0] && restore(e.target.files[0]).catch(() => alert(t("failed"))) }))),
-    btn(t("eraseAll"), async () => { if (!confirm(t("delAsk"))) return; await write("cases", (s) => s.clear()); await write("files", (s) => s.clear()); await schedule(); go("#home"); }, "danger"),
-    h("p", { class: "muted small" }, t("about")),
+      }) : null),
+    ...group(t("sDataH"),
+      srow("db", t("sDataRow"), last ? t("lastBackup", nice(last)) : t("noBackup"), "#data"),
+      srow("download", t("backup"), "", () => backup().catch((e) => { console.error(e); alert(t("failed")); }))),
+    ...group(t("sHelpH"),
+      srow("help", t("helpTitle"), "", "#help"),
+      srow("words", t("words"), "", "#words"),
+      srow("share", t("sInvite"), "", () => shareText(t("inviteText", APK_URL))),
+      native ? h("button", { type: "button", class: "srow", onclick: async () => {
+        status.textContent = "…";
+        try { const u = await findUpdate(); status.textContent = u ? "" : t("upToDate"); if (u) showUpdate(u); } catch (err) { console.warn(err.message); status.textContent = t("noNet"); }
+      } }, h("span", { class: "sic" }, icon("refresh")), h("span", { class: "txt" }, h("strong", {}, t("checkUpdate")), status)) : null,
+      srow("info", t("sAbout"), "", "#about")),
     h("p", { class: "muted small" }, "GX Nyay AI · " + window.VERSION),
   ];
+}
+
+function profilePage() {
+  const p = getProfile();
+  return [h("h1", {}, t("pTitle")),
+    h("section", { class: "card profilecard" }, avatar({ name: p.name || "?" }), h("span", { class: "grow" }, h("strong", {}, p.name || t("pAddDetails")), p.phone ? h("small", {}, p.phone) : null)),
+    card(null, h("p", { class: "muted" }, t("pWhy")), form(async (v, f) => {
+      const phone = v.phone.trim(), email = v.email.trim();
+      if (phone && phone.replace(/\D/g, "").length < 7) return alert(t("pBadPhone"));
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return alert(t("pBadEmail"));
+      setProfile({ name: v.name.trim().slice(0, 100), phone: phone.slice(0, 20), email: email.slice(0, 120), city: v.city.trim().slice(0, 100) });
+      f.querySelector("[role=status]").textContent = t("pSaved");
+      updateBell();
+    },
+      field(t("pName"), "name", p.name, "text", { autocomplete: "name", maxlength: 100 }),
+      field(t("pPhone"), "phone", p.phone, "tel", { autocomplete: "tel", inputmode: "tel", maxlength: 20 }),
+      field(t("pEmail"), "email", p.email, "email", { autocomplete: "email", maxlength: 120 }),
+      field(t("pCity"), "city", p.city, "text", { autocomplete: "address-level2", maxlength: 100 }),
+      h("p", { class: "muted small", role: "status" }), btn(t("pSave"), null, "primary", "submit")))];
+}
+
+function planPage() {
+  const tr = trial();
+  const feats = ["f_cases", "f_dates", "f_prep", "f_money", "f_papers", "f_pdf", "f_laws", "f_langs", "f_backup"];
+  return [h("h1", {}, t("planTitle")),
+    card(null, h("small", {}, tr.ended ? t("planEnded") : t("planNow")), h("h2", {}, trialText(tr)),
+      h("progress", { max: TRIAL_DAYS, value: tr.used, "aria-label": trialText(tr) }),
+      h("p", {}, tr.ended ? t("planEndedNote") : t("planNowNote")), h("small", {}, t("trialStarted", nice(tr.start)))),
+    h("section", { class: "card pricecard" }, h("small", {}, t("planPaid")), h("div", { class: "price" }, t("planPrice")), h("p", {}, t("planPaidNote")),
+      h("h2", {}, t("planIncl")), feats.map((k) => h("div", { class: "feat" }, icon("check"), h("span", {}, t(k)))),
+      btn(t("planUpgrade"), () => {
+        const note = h("p", { class: "muted", role: "status" }, pref("upgradeNote") === "1" ? t("planNotified") : "");
+        const d = sheet(t("planSoonTitle"), h("p", {}, t("planSoon")), note,
+          btn(t("planNotify"), () => { localStorage.setItem("upgradeNote", "1"); note.textContent = t("planNotified"); }, "primary"), btn(t("close"), () => d.close()));
+      }, "primary")),
+    card(t("billTitle"), h("p", {}, t("billNone")), h("h2", {}, t("billHist")), h("p", { class: "muted" }, t("billNoHist")))];
+}
+
+async function dataPage() {
+  const list = await cases(), files = await all("files");
+  const count = (f) => list.reduce((n, c) => n + f(c), 0);
+  let space = "—";
+  try { const e = await navigator.storage?.estimate?.(); if (e?.usage !== undefined) space = e.usage < 1048576 ? Math.max(1, Math.round(e.usage / 1024)) + " KB" : (e.usage / 1048576).toFixed(1) + " MB"; } catch { /* some phones do not report it */ }
+  const last = localStorage.getItem("lastBackup");
+  const stat = (label, v) => h("div", { class: "card" }, h("small", {}, label), h("strong", {}, String(v)));
+  return [h("h1", {}, t("dataTitle")), h("p", { class: "muted" }, t("dataSafe")),
+    h("div", { class: "statgrid" }, stat(t("dataCases"), list.length), stat(t("dataDates"), count((c) => c.dates.length)), stat(t("dataPapers"), files.length),
+      stat(t("dataMoney"), count((c) => c.costs.length)), stat(t("dataQs"), count((c) => c.questions.length)), stat(t("dataSpace"), space)),
+    card(t("backup"), h("p", { class: "muted" }, t("backupWhy")), h("p", {}, last ? t("lastBackup", nice(last)) : t("noBackup")),
+      btn(t("backup"), () => backup().then(render).catch((e) => { console.error(e); alert(t("failed")); }), "primary"),
+      h("label", { class: "field" }, h("span", {}, t("restore")), h("input", { type: "file", accept: ".json,application/json", onchange: (e) => e.target.files[0] && restore(e.target.files[0]).catch(() => alert(t("failed"))) }))),
+    btn(t("eraseAll"), async () => { if (!confirm(t("delAsk"))) return; await write("cases", (s) => s.clear()); await write("files", (s) => s.clear()); await schedule(); go("#home"); }, "danger")];
+}
+
+function alertsPage() {
+  const tog = (ic, label, k) => toggleRow(ic, label, k, alertOn(k), (box) => { localStorage.setItem("alert_" + k, box.checked ? "1" : "0"); updateBell(); });
+  return [h("h1", {}, t("sAlertsRow")), h("p", { class: "muted" }, t("alertNote")),
+    card(null, tog("calendar", t("alertHear"), "hear"), tog("rupee", t("alertMoney"), "money"), tog("info", t("alertTips"), "tips"))];
+}
+
+function aboutPage() {
+  return [h("h1", {}, t("sAbout")), card(null, h("strong", {}, "GX Nyay AI"), h("small", {}, `${t("version")} ${window.VERSION}`), h("small", {}, t("aboutBy"))),
+    card(t("aboutPrivacy"), h("p", {}, t("aboutPrivacyText"))), card(null, h("p", {}, t("aboutLawText")), h("p", { class: "muted small" }, t("about")))];
+}
+
+// ---- notifications: reminders and guidance made from the person's own cases, plus a few built-in tips ----
+async function buildNotes() {
+  const list = await cases(), out = [], profile = getProfile(), tr = trial();
+  const open = (c, tab) => ({ hash: "#case/" + c.id, caseId: c.id, tab, label: t("openCase") });
+  for (const c of list) {
+    const sub = c.name;
+    if (alertOn("hear")) {
+      for (const d of c.dates) {
+        const n = daysTo(d.date);
+        if (n >= 0 && n <= 3) out.push({ id: `h-${d.id}-${n}`, ic: "calendar", rank: n, title: n === 0 ? t("nHearToday") : n === 1 ? t("nHearTomorrow") : t("nHearDays", n), sub: `${c.name} · ${when(d.date)}`,
+          body: [`${c.name}${c.court ? " · " + c.court : ""}`, `${nice(d.date)}${d.what ? " · " + d.what : ""}`, t("nHearTip")], go: open(c, "dates") });
+        if (n < 0 && n >= -14 && !d.outcome && !d.skip) out.push({ id: `o-${d.id}`, ic: "edit", rank: 10, title: t("nOutcome", nice(d.date)), sub, body: [c.name, t("nOutcomeBody")], go: open(c, "dates") });
+      }
+      const next = upcoming([c])[0], asks = c.questions.filter((q) => !q.done);
+      if (next && daysTo(next.date) <= 7 && asks.length) out.push({ id: `a-${c.id}-${asks.length}`, ic: "question", rank: 20, title: t("nAsk", asks.length), sub, body: [c.name, t("nAskBody"), ...asks.map((q) => "• " + q.text)], go: open(c, "ask") });
+    }
+    if (alertOn("money")) {
+      const due = c.costs.filter((x) => !x.paid).reduce((a, x) => a + x.amount, 0);
+      if (due > 0) out.push({ id: `m-${c.id}-${due}`, ic: "rupee", rank: 30, title: t("nMoney", rupees(due)), sub, body: [c.name, t("nMoneyBody")], go: open(c, "money") });
+    }
+  }
+  if (alertOn("tips")) {
+    const last = localStorage.getItem("lastBackup");
+    if (list.length && (!last || daysTo(last) < -30)) out.push({ id: `b-${last || "none"}`, ic: "download", rank: 40, title: t("nBackup"), sub: t("tipLabel"), body: [t("nBackupBody")], go: { hash: "#data", label: t("backup") } });
+    if (!profile.name || !profile.phone) out.push({ id: "profile", ic: "user", rank: 45, title: t("nProfile"), sub: t("tipLabel"), body: [t("nProfileBody")], go: { hash: "#profile", label: t("pAddDetails") } });
+  }
+  if (tr.ended || tr.left <= 3) out.push({ id: tr.ended ? "t-ended" : `t-${tr.left}`, ic: "card", rank: 50, title: tr.ended ? t("nTrialEnded") : tr.left === 1 ? t("nTrialLast") : t("nTrial", tr.left), sub: t("planTitle"), body: [t("nTrialBody")], go: { hash: "#plan", label: t("planTitle") } });
+  if (alertOn("tips")) [["g1", "doc", null], ["g2", "edit", null], ["g3", "help", "#help"], ["g4", "question", null], ["g5", "words", "#words"]].forEach(([k, ic, hash], i) =>
+    out.push({ id: k, ic, rank: 100 + i, title: t(k + "t"), sub: t("tipLabel"), body: [t(k + "b")], go: hash ? { hash, label: t(k === "g3" ? "helpTitle" : "words") } : null }));
+  return out.sort((a, b) => a.rank - b.rank);
+}
+
+async function updateBell() {
+  const bell = document.getElementById("bell"), badge = bell.querySelector(".badge");
+  const read = getRead(), n = (await buildNotes()).filter((x) => !read.has(x.id)).length;
+  badge.hidden = n === 0; badge.textContent = n > 9 ? "9+" : String(n);
+  bell.setAttribute("aria-label", n ? t("bellNew", n) : t("notifications"));
+}
+
+function openNote(n) {
+  markRead([n.id]);
+  const d = sheet(n.title, h("div", { class: "notesheet" }, h("span", { class: "sic" }, icon(n.ic)), n.body.map((line) => h("p", { class: "pre" }, line)),
+    n.go ? btn(n.go.label, () => { d.close(); if (n.go.tab) caseTab = { id: n.go.caseId, tab: n.go.tab }; go(n.go.hash); }, "primary") : null,
+    btn(t("close"), () => d.close())));
+  d.addEventListener("close", () => { updateBell(); if (location.hash === "#notifications") render(); });
+}
+
+async function notificationsPage() {
+  const notes = await buildNotes(), read = getRead();
+  const fresh = notes.filter((n) => !read.has(n.id)), old = notes.filter((n) => read.has(n.id));
+  const row = (n) => h("button", { type: "button", class: "note" + (read.has(n.id) ? "" : " unread"), onclick: () => openNote(n) }, h("span", { class: "sic" }, icon(n.ic)),
+    h("span", { class: "txt" }, h("strong", {}, n.title), n.sub ? h("small", {}, n.sub) : null), read.has(n.id) ? null : h("span", { class: "dotnew", "aria-hidden": "true" }));
+  return [h("h1", {}, t("notifications")),
+    fresh.length ? btn(t("markAllRead"), async () => { markRead(fresh.map((n) => n.id)); await updateBell(); render(); }) : null,
+    !notes.length ? h("p", { class: "muted" }, t("noNotes")) : null,
+    fresh.length ? [h("h2", { class: "sec" }, t("newGroup")), h("section", { class: "card notes" }, fresh.map(row))] : null,
+    old.length ? [h("h2", { class: "sec" }, t("earlier")), h("section", { class: "card notes" }, old.map(row))] : null];
 }
 
 // ---- router ----
@@ -574,9 +759,10 @@ function look() {
 const go = (hash) => (location.hash === hash ? render() : (location.hash = hash));
 const TABBAR = [["home", "home"], ["cases", "cases"], ["laws", "laws"], ["help", "help"], ["settings", "settings"]];
 // Where each screen sits: the five tabs are side by side; deeper screens open on top of one.
-const LEVEL = { case: 1, new: 1, edit: 1, words: 1 };
-const PARENT = { case: "#cases", new: "#cases", edit: "#cases", words: "#laws" };
-const tabOf = (page) => Math.max(0, TABBAR.findIndex(([k]) => k === ({ new: "cases", edit: "cases", case: "cases", words: "laws" }[page] || page || "home")));
+const LEVEL = { case: 1, new: 1, edit: 1, words: 1, notifications: 1, profile: 1, plan: 1, data: 1, alerts: 1, about: 1 };
+const PARENT = { case: "#cases", new: "#cases", edit: "#cases", words: "#laws", notifications: "#home", profile: "#settings", plan: "#settings", data: "#settings", alerts: "#settings", about: "#settings" };
+const TABOF = { new: "cases", edit: "cases", case: "cases", words: "laws", notifications: "home", profile: "settings", plan: "settings", data: "settings", alerts: "settings", about: "settings" };
+const tabOf = (page) => Math.max(0, TABBAR.findIndex(([k]) => k === (TABOF[page] || page || "home")));
 const wantsMotion = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
 let turn = 0, shown = null, stepsInApp = 0;
 
@@ -592,8 +778,7 @@ function updateNav(page) {
     a.querySelector(".lbl").textContent = t(a.dataset.k);
     if (i === at) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
-  const me = document.getElementById("me"), back = document.getElementById("back");
-  me.setAttribute("aria-label", t("settings")); me.toggleAttribute("aria-current", page === "settings"); if (page === "settings") me.setAttribute("aria-current", "page");
+  const back = document.getElementById("back");
   back.setAttribute("aria-label", t("back"));
   const deep = !!LEVEL[page];
   back.hidden = !deep; back.inert = !deep;
@@ -636,8 +821,8 @@ async function render() {
   const mine = ++turn;
   const hash = location.hash || "#home";
   const [page, id] = hash.slice(1).split("/");
-  const view = page === "cases" ? await caseList() : page === "case" ? await caseView(id) : page === "new" ? await caseForm() : page === "edit" ? await caseForm(id)
-    : page === "laws" ? laws() : page === "words" ? wordsPage() : page === "help" ? helpPage() : page === "settings" ? settings() : await home();
+  const pages = { cases: caseList, case: () => caseView(id), new: () => caseForm(), edit: () => caseForm(id), laws, words: wordsPage, help: helpPage, settings, notifications: notificationsPage, profile: profilePage, plan: planPage, data: dataPage, alerts: alertsPage, about: aboutPage };
+  const view = await (pages[page] || home)();
   if (mine !== turn) return;
   const main = document.getElementById("main"), moved = shown !== null && shown.hash !== hash, first = shown === null;
   // Which way did we go? Deeper = forward, shallower = back, same level = left or right along the tab bar.
@@ -651,7 +836,7 @@ async function render() {
   const swap = () => {
     main.replaceChildren(...view.flat(2).filter(Boolean));
     main.dataset.anim = animate ? "1" : "0"; main.dataset.dir = dir;
-    updateNav(page);
+    updateNav(page); updateBell();
     scrollTo(0, moved ? 0 : y);
     if (animate) revealOnScroll(main);
     main.querySelectorAll(".hero").forEach(tilt);

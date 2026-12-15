@@ -16,8 +16,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Stamp the version the app compares against updates
         run: |
-          sed -i 's/window.VERSION = "[0-9.]*"/window.VERSION = "1.5.${{ github.run_number }}"/' docs/index.html
-          grep -q 'window.VERSION = "1.5.${{ github.run_number }}"' docs/index.html
+          sed -i 's/window.VERSION = "[0-9.]*"/window.VERSION = "1.6.${{ github.run_number }}"/' docs/index.html
+          grep -q 'window.VERSION = "1.6.${{ github.run_number }}"' docs/index.html
       - run: npx cap add android
       - name: Icons, version and privacy settings
         run: |
@@ -31,7 +31,7 @@ jobs:
             done
           done
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' android/app/src/main/AndroidManifest.xml
-          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.5.${{ github.run_number }}\"/" android/app/build.gradle
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.6.${{ github.run_number }}\"/" android/app/build.gradle
           sed -i 's#<application#<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application#' android/app/src/main/AndroidManifest.xml
           grep -q REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
           grep -q 'allowBackup="false"' android/app/src/main/AndroidManifest.xml
@@ -52,4 +52,4 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v1.5.${{ github.run_number }}" GX-Nyay-AI.apk --title "GX Nyay AI 1.5.${{ github.run_number }}" --notes "Android app. Works without internet. Your data stays on your phone."
+        run: gh release create "v1.6.${{ github.run_number }}" GX-Nyay-AI.apk --title "GX Nyay AI 1.6.${{ github.run_number }}" --notes "Android app. Works without internet. Your data stays on your phone."
