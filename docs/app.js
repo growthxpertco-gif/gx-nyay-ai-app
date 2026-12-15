@@ -4,7 +4,23 @@ const LANGS = [["en", "English"], ["hl", "Hinglish"], ["hi", "हिन्दी
 const MAX_FILE = 15 * 1024 * 1024;
 const native = !!window.Capacitor?.isNativePlatform?.();
 const pref = (k, d) => localStorage.getItem(k) ?? d;
-const t = (k, n) => W[k][Math.max(0, LANGS.findIndex((l) => l[0] === pref("lang", "en")))].replace("{n}", n);
+const langIndex = () => Math.max(0, LANGS.findIndex((l) => l[0] === pref("lang", "en")));
+const t = (k, n) => W[k][langIndex()].replace("{n}", n);
+
+// What a case goes through, in order. A general guide only; the person marks where their own case is.
+const TYPES = ["civil", "criminal", "family", "other"];
+const FLOW = {
+  civil: ["filed", "notice", "reply", "issues", "evidence", "arguments", "judgment", "execution"],
+  criminal: ["complaint", "investigation", "chargesheet", "charges", "evidence", "arguments", "judgment", "appeal"],
+  family: ["petition", "notice", "reply", "mediation", "evidence", "arguments", "order", "appeal"],
+  other: ["filed", "notice", "reply", "evidence", "arguments", "judgment", "appeal"],
+};
+const OUTCOMES = ["adjourned", "evidence", "arguments", "reserved", "decided", "other"];
+const PREP = ["prepId", "prepFile", "prepOrder", "prepPhone", "prepEarly", "prepMoney"];
+const DOCS = ["d_id", "d_plaint", "d_order", "d_notice", "d_receipt", "d_vak"];
+const KINDS = ["lawyer", "court", "copies", "travel", "other"];
+const CATS = ["order", "petition", "notice", "receipt", "id", "other"];
+const HELPS = [["h_nalsa", "15100"], ["h_tele", "14454"], ["h_police", "112"], ["h_women", "181"], ["h_child", "1098"], ["h_cyber", "1930"]];
 
 // ---- storage ----
 let db;
@@ -25,6 +41,10 @@ function write(name, fn) {
   });
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+// Cases saved by older versions of the app lack the newer lists; fill them in when reading.
+const norm = (c) => ({ type: "other", stage: "", lawyerPhone: "", costs: [], questions: [], prep: {}, have: {}, ...c, dates: c.dates || [], tasks: c.tasks || [], papers: c.papers || [] });
+const cases = async () => (await all("cases")).map(norm);
+const getCase = async (id) => { const c = await get("cases", id); return c ? norm(c) : null; };
 async function saveCase(c) { await write("cases", (s) => s.put(c)); schedule(); }
 
 // ---- small DOM helper: text is always inserted as text, never as HTML ----
@@ -32,23 +52,66 @@ function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (v !== undefined && v !== false) el.setAttribute(k, v === true ? "" : v);
+    else if (v !== undefined && v !== false && v !== null) el.setAttribute(k, v === true ? "" : v);
   }
-  el.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
+  el.append(...kids.flat(2).filter((x) => x !== null && x !== undefined && x !== false));
   return el;
 }
+const ICONS = {
+  home: "M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z",
+  cases: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  laws: "M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10",
+  help: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z",
+  settings: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  plus: "M12 5v14M5 12h14",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  rupee: "M7 5h10M7 9h10M7 5c6 0 6 8 0 8H7l7 6",
+  question: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.1",
+  camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z",
+  share: "M4 12v7h16v-7M12 3v12M7 8l5-5 5 5",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
+  words: "M4 5h16v11H9l-5 4z",
+  edit: "M4 20h4L19 9l-4-4L4 16z",
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "ic"); svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]); svg.append(path);
+  return svg;
+}
 const field = (label, name, value = "", type = "text", extra = {}) =>
-  h("label", { class: "field" }, h("span", {}, label), type === "area" ? h("textarea", { name, rows: 4, ...extra }, value) : h("input", { name, type, value, ...extra }));
+  h("label", { class: "field" }, h("span", {}, label), type === "area" ? h("textarea", { name, rows: 3, ...extra }, value) : h("input", { name, type, value, ...extra }));
+const select = (label, name, options, value) =>
+  h("label", { class: "field" }, h("span", {}, label), h("select", { name }, options.map(([v, text]) => h("option", { value: v, selected: v === value }, text))));
 const btn = (label, onclick, kind = "quiet", type = "button") => h("button", { type, class: "btn " + kind, onclick }, label);
 const card = (title, ...kids) => h("section", { class: "card" }, title ? h("h2", {}, title) : null, ...kids);
 const form = (onsubmit, ...kids) => h("form", { onsubmit: async (e) => { e.preventDefault(); const f = e.target; try { await onsubmit(Object.fromEntries(new FormData(f)), f); } catch (err) { console.error(err); alert(t("failed")); } } }, ...kids);
+const str = (v, max = 5000) => (typeof v === "string" ? v.slice(0, max) : "");
+const dial = (s) => { const d = String(s || "").replace(/[^\d+]/g, "").slice(0, 16); return d.replace(/\D/g, "").length >= 3 ? d : ""; };
+const rupees = (n) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+const stageName = (c) => (FLOW[c.type] || FLOW.other).includes(c.stage) ? t("s_" + c.stage) : "";
+
+// A bottom sheet, like the ones in WhatsApp and Instagram. The browser's own dialog handles focus and the Escape key.
+function sheet(title, ...kids) {
+  const d = h("dialog", { class: "sheet", "aria-label": title }, h("div", { class: "grab", "aria-hidden": "true" }), h("h2", {}, title), ...kids);
+  d.addEventListener("close", () => d.remove());
+  const realClose = d.close.bind(d);
+  d.close = () => { if (d.classList.contains("leaving")) return; d.classList.add("leaving"); setTimeout(realClose, 190); };
+  d.addEventListener("cancel", (e) => { e.preventDefault(); d.close(); }); // Escape and the phone's back key
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  document.body.append(d); d.showModal();
+  return d;
+}
 
 // ---- dates ----
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const daysTo = (iso) => Math.round((Date.parse(iso) - Date.parse(today())) / 86400000);
 const nice = (iso) => new Date(iso + "T00:00:00").toLocaleDateString({ hi: "hi-IN", bn: "bn-IN" }[pref("lang", "en")] || "en-IN", { day: "numeric", month: "long", year: "numeric" });
-const when = (iso) => { const n = daysTo(iso); return n === 0 ? t("today") : n === 1 ? t("tomorrow") : n > 1 ? t("daysLeft", n) : ""; };
-const upcoming = (cases) => cases.flatMap((c) => c.dates.filter((d) => daysTo(d.date) >= 0).map((d) => ({ ...d, case: c }))).sort((a, b) => a.date.localeCompare(b.date));
+const when = (iso) => { const n = daysTo(iso); return n === 0 ? t("today") : n === 1 ? t("tomorrow") : n > 1 ? t("daysLeft", n) : n === -1 ? t("yesterday") : t("daysAgo", -n); };
+const validDate = (s) => /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(s));
+const upcoming = (list) => list.flatMap((c) => c.dates.filter((d) => daysTo(d.date) >= 0).map((d) => ({ ...d, case: c }))).sort((a, b) => a.date.localeCompare(b.date));
 
 // ---- reminders (Android app only) ----
 async function schedule() {
@@ -59,7 +122,7 @@ async function schedule() {
     if (old.length) await N.cancel({ notifications: old.map(({ id }) => ({ id })) });
     if (pref("remind") !== "1") return;
     let id = 1;
-    const notifications = upcoming(await all("cases")).slice(0, 30).flatMap((d) => [[-1, 18], [0, 7]].map(([shift, hour]) => {
+    const notifications = upcoming(await cases()).slice(0, 30).flatMap((d) => [[-1, 18], [0, 7]].map(([shift, hour]) => {
       const at = new Date(d.date + "T00:00:00"); at.setDate(at.getDate() + shift); at.setHours(hour);
       return { id: id++, title: t("remindTitle") + ": " + nice(d.date), body: d.case.name, schedule: { at, allowWhileIdle: true } };
     })).filter((n) => n.schedule.at > new Date());
@@ -67,7 +130,7 @@ async function schedule() {
   } catch (e) { console.error(e); }
 }
 
-// ---- files: open and export ----
+// ---- files: open, share and export ----
 const toDataUrl = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 async function hand(blob, name) {
   const { Filesystem, Share } = window.Capacitor?.Plugins || {};
@@ -81,12 +144,36 @@ async function hand(blob, name) {
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
 }
+async function shareText(text) {
+  const { Share } = window.Capacitor?.Plugins || {};
+  if (native && Share) return Share.share({ text }).catch(() => {});
+  if (navigator.share) return navigator.share({ text }).catch(() => {});
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+}
+const shareDate = (d) => shareText(t("shareText", `${nice(d.date)} · ${d.case.name}${d.case.court ? " · " + d.case.court : ""}${d.what ? " · " + d.what : ""}`));
+
 async function backup() {
   const files = await Promise.all((await all("files")).map(async (f) => ({ id: f.id, data: await toDataUrl(f.blob) })));
-  const blob = new Blob([JSON.stringify({ app: "gx-nyay-ai", version: 1, cases: await all("cases"), files })], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ app: "gx-nyay-ai", version: 2, cases: await all("cases"), files })], { type: "application/json" });
   await hand(blob, `nyay-backup-${today()}.json`);
 }
-const str = (v, max = 5000) => (typeof v === "string" ? v.slice(0, max) : "");
+const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
+const amountOf = (v) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 0; };
+// A backup file is untrusted input: keep only the fields and values this app knows.
+function cleanCase(c) {
+  const type = oneOf(c?.type, TYPES, "other");
+  const keep = (obj, keys) => Object.fromEntries(Object.entries(obj && typeof obj === "object" ? obj : {}).slice(0, 500).map(([k, v]) => [str(k, 40), Object.fromEntries(keys.filter((x) => v?.[x] === true).map((x) => [x, true]))]));
+  return {
+    id: str(c?.id, 40) || uid(), name: str(c?.name, 200), court: str(c?.court, 200), number: str(c?.number, 100), other: str(c?.other, 200),
+    lawyer: str(c?.lawyer, 200), lawyerPhone: str(c?.lawyerPhone, 30), notes: str(c?.notes), type, stage: oneOf(c?.stage, FLOW[type], ""),
+    dates: (c?.dates || []).filter((d) => validDate(d?.date)).map((d) => ({ id: str(d.id, 40) || uid(), date: d.date, what: str(d.what, 500), outcome: oneOf(d.outcome, OUTCOMES, undefined), summary: str(d.summary, 2000), skip: d.skip === true })),
+    tasks: (c?.tasks || []).map((x) => ({ id: str(x?.id, 40) || uid(), text: str(x?.text, 500), done: !!x?.done })),
+    papers: (c?.papers || []).map((p) => ({ id: str(p?.id, 40), name: str(p?.name, 200), type: str(p?.type, 100), cat: oneOf(p?.cat, CATS, "other") })),
+    costs: (c?.costs || []).map((x) => ({ id: str(x?.id, 40) || uid(), date: validDate(x?.date) ? x.date : today(), amount: amountOf(x?.amount), kind: oneOf(x?.kind, KINDS, "other"), paid: x?.paid === true, note: str(x?.note, 300) })).filter((x) => x.amount > 0),
+    questions: (c?.questions || []).map((x) => ({ id: str(x?.id, 40) || uid(), text: str(x?.text, 1000), done: !!x?.done, answer: str(x?.answer, 2000) })),
+    prep: keep(c?.prep, PREP), have: Object.fromEntries(DOCS.filter((k) => c?.have?.[k] === true).map((k) => [k, true])),
+  };
+}
 async function restore(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { return alert(t("badFile")); }
@@ -96,89 +183,276 @@ async function restore(file) {
     const blob = await (await fetch(f.data)).blob();
     await write("files", (s) => s.put({ id: str(f.id, 40), blob }));
   }
-  for (const c of data.cases) await write("cases", (s) => s.put({
-    id: str(c?.id, 40) || uid(), name: str(c?.name, 200), court: str(c?.court, 200), number: str(c?.number, 100), other: str(c?.other, 200), lawyer: str(c?.lawyer, 200), notes: str(c?.notes),
-    dates: (c?.dates || []).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d?.date)).map((d) => ({ id: str(d.id, 40) || uid(), date: d.date, what: str(d.what, 500) })),
-    tasks: (c?.tasks || []).map((x) => ({ id: str(x?.id, 40) || uid(), text: str(x?.text, 500), done: !!x?.done })),
-    papers: (c?.papers || []).map((p) => ({ id: str(p?.id, 40), name: str(p?.name, 200), type: str(p?.type, 100) })),
-  }));
+  for (const c of data.cases) await write("cases", (s) => s.put(cleanCase(c)));
   await schedule();
   alert(t("restored"));
   go("#home");
 }
 
-// ---- screens ----
-const taskRow = (c, x, showCase) => h("label", { class: "row task" },
-  h("input", { type: "checkbox", checked: x.done, onchange: async (e) => { x.done = e.target.checked; await saveCase(c); render(); } }),
-  h("span", { class: "grow" + (x.done ? " done" : "") }, x.text, showCase ? h("small", {}, c.name) : null));
-const dateRow = (d, extra) => h("div", { class: "row" },
-  h("span", { class: "grow" }, h("strong", {}, nice(d.date)), h("small", {}, [extra, d.what].filter(Boolean).join(" · "))), h("span", { class: "chip" }, when(d.date)));
+// ---- forms that add something to one case. The same form is used on the case page and in the quick sheet. ----
+const dateForm = (c, done) => form(async (v) => {
+  if (!validDate(v.date)) return;
+  c.dates.push({ id: uid(), date: v.date, what: v.what.trim() }); await saveCase(c); done();
+}, field(t("date"), "date", "", "date", { required: true }), field(t("purpose"), "what", "", "text", { maxlength: 500 }), btn(t("addDate"), null, "primary", "submit"));
 
-async function home() {
-  const cases = await all("cases");
-  const up = upcoming(cases);
-  const tasks = cases.flatMap((c) => c.tasks.filter((x) => !x.done).map((x) => [c, x]));
-  return [
-    h("a", { class: "hero", href: up[0] ? "#case/" + up[0].case.id : "#cases" },
-      h("small", {}, t("nextDate")), h("strong", {}, up[0] ? nice(up[0].date) : t("noDate")),
-      up[0] ? h("span", {}, `${when(up[0].date)} · ${up[0].case.name}`) : null),
-    !cases.length ? card(null, h("p", {}, t("noCases")), h("a", { class: "btn primary", href: "#new" }, t("newCase"))) : null,
-    up.length > 1 ? card(t("allDates"), up.slice(1, 8).map((d) => dateRow(d, d.case.name))) : null,
-    cases.length ? card(t("todo"), tasks.length ? tasks.map(([c, x]) => taskRow(c, x, true)) : h("p", { class: "muted" }, t("nothingToDo"))) : null,
-    !native ? card(null, h("a", { class: "btn quiet", href: APK_URL }, t("getAndroid"))) : null,
-    h("p", { class: "muted small" }, t("about")),
-  ];
+const expenseForm = (c, done) => form(async (v) => {
+  const amount = amountOf(v.amount);
+  if (!amount) return alert(t("badAmount"));
+  c.costs.push({ id: uid(), date: today(), amount, kind: oneOf(v.kind, KINDS, "other"), paid: v.paid === "paid", note: v.note.trim().slice(0, 300) }); await saveCase(c); done();
+}, select(t("forWhat"), "kind", KINDS.map((k) => [k, t("k_" + k)]), "lawyer"),
+  field(t("amount"), "amount", "", "number", { required: true, min: "0.01", max: "1000000000", step: "0.01", inputmode: "decimal" }),
+  select(t("paidOrDue"), "paid", [["paid", t("paid")], ["due", t("due")]], "paid"),
+  field(t("note"), "note", "", "text", { maxlength: 300 }), btn(t("addExpense"), null, "primary", "submit"));
+
+const askForm = (c, done) => form(async (v) => {
+  if (!v.text.trim()) return;
+  c.questions.push({ id: uid(), text: v.text.trim().slice(0, 1000), done: false, answer: "" }); await saveCase(c); done();
+}, field(t("qNew"), "text", "", "area", { required: true, maxlength: 1000 }), btn(t("add"), null, "primary", "submit"));
+
+const paperForm = (c, done) => form(async (v, f) => {
+  const picked = [...f.querySelector("input[type=file]").files];
+  for (const file of picked) {
+    if (!/^image\/|^application\/pdf$/.test(file.type)) { alert(t("badType")); continue; }
+    if (file.size > MAX_FILE) { alert(t("tooBig")); continue; }
+    const pid = uid();
+    await write("files", (s) => s.put({ id: pid, blob: file }));
+    c.papers.push({ id: pid, name: file.name, type: file.type, cat: oneOf(v.cat, CATS, "other") });
+  }
+  await saveCase(c); done();
+}, select(t("kindOfPaper"), "cat", CATS.map((k) => [k, t("c_" + k)]), "order"),
+  h("label", { class: "field" }, h("span", {}, t("takePhoto")), h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, required: true })),
+  btn(t("addPaper"), null, "primary", "submit"));
+
+// Opens one of the forms above for a chosen case, from anywhere in the app.
+function caseSheet(list, title, build) {
+  if (!list.length) { alert(t("addCaseFirst")); return go("#new"); }
+  const soonest = upcoming(list)[0]?.case.id;
+  let current = list.find((c) => c.id === soonest) || list[0];
+  const holder = h("div");
+  const done = () => { d.close(); render(); };
+  const draw = () => holder.replaceChildren(build(current, done));
+  const pick = list.length > 1 ? h("label", { class: "field" }, h("span", {}, t("chooseCase")),
+    h("select", { onchange: (e) => { current = list.find((c) => c.id === e.target.value); draw(); } }, list.map((c) => h("option", { value: c.id, selected: c.id === current.id }, c.name)))) : null;
+  const d = sheet(title, pick, holder);
+  draw();
 }
 
+// ---- pieces of screens ----
+const hue = (name) => [...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;
+const avatar = (c) => h("span", { class: "av", style: `--h:${hue(c.name)}`, "aria-hidden": "true" }, [...c.name.trim()][0]?.toUpperCase() || "•");
+const redrawSoon = () => setTimeout(render, 240); // lets the tick animate before the screen is redrawn
+const taskRow = (c, x, showCase) => h("label", { class: "row task" },
+  h("input", { type: "checkbox", checked: x.done, onchange: async (e) => { x.done = e.target.checked; await saveCase(c); redrawSoon(); } }),
+  h("span", { class: "grow" + (x.done ? " done" : "") }, x.text, showCase ? h("small", {}, c.name) : null));
+const dateRow = (d, extra) => h("div", { class: "row" },
+  h("span", { class: "grow" }, h("strong", {}, nice(d.date)), h("small", {}, [extra, d.what].filter(Boolean).join(" · ")),
+    d.outcome ? h("small", { class: "outcome" }, [t("o_" + d.outcome), d.summary].filter(Boolean).join(" · ")) : null), h("span", { class: "chip" }, when(d.date)));
+
+function outcomeSheet(c, d) {
+  const dlg = sheet(t("whatHappened", nice(d.date)),
+    form(async (v) => {
+      d.outcome = oneOf(v.outcome, OUTCOMES, "other"); d.summary = v.summary.trim().slice(0, 2000);
+      if (validDate(v.next) && !c.dates.some((x) => x.date === v.next)) c.dates.push({ id: uid(), date: v.next, what: t("nextHearing") });
+      await saveCase(c); dlg.close(); render();
+    },
+      h("div", { class: "choices", role: "radiogroup", "aria-label": t("whatHappened", nice(d.date)) },
+        OUTCOMES.map((k) => h("label", { class: "opt" }, h("input", { type: "radio", name: "outcome", value: k, required: true }), h("span", {}, t("o_" + k))))),
+      field(t("summaryAsk"), "summary", "", "area", { maxlength: 2000 }),
+      field(t("nextDateAsk"), "next", "", "date"),
+      btn(t("save"), null, "primary", "submit")));
+}
+
+async function makeSummary(c) {
+  const blocks = [{ kind: "title", text: c.name }, { kind: "small", text: [t("typeShort_" + c.type), c.court, c.number].filter(Boolean).join(" · ") }];
+  const line = (label, v) => v && blocks.push({ kind: "p", text: `${label}: ${v}` });
+  line(t("other"), c.other); line(t("lawyer"), [c.lawyer, c.lawyerPhone].filter(Boolean).join(", ")); line(t("stage"), stageName(c));
+  const sorted = [...c.dates].sort((a, b) => a.date.localeCompare(b.date));
+  const coming = sorted.filter((d) => daysTo(d.date) >= 0), earlier = sorted.filter((d) => daysTo(d.date) < 0).reverse();
+  blocks.push({ kind: "h", text: t("allDates") });
+  blocks.push({ kind: "p", text: coming.length ? coming.map((d) => `• ${nice(d.date)}${d.what ? " - " + d.what : ""}`).join("\n") : t("none") });
+  if (earlier.length) {
+    blocks.push({ kind: "h", text: t("pastDates") });
+    blocks.push({ kind: "p", text: earlier.map((d) => `• ${nice(d.date)}${d.what ? " - " + d.what : ""}${d.outcome ? "\n   " + [t("o_" + d.outcome), d.summary].filter(Boolean).join(": ") : ""}`).join("\n") });
+  }
+  if (c.costs.length) {
+    const sum = (paid) => c.costs.filter((x) => x.paid === paid).reduce((a, x) => a + x.amount, 0);
+    blocks.push({ kind: "h", text: t("money") });
+    blocks.push({ kind: "p", text: `${t("totalPaid")}: ${rupees(sum(true))}\n${t("totalDue")}: ${rupees(sum(false))}` });
+    blocks.push({ kind: "p", text: [...c.costs].sort((a, b) => b.date.localeCompare(a.date)).map((x) => `• ${nice(x.date)} - ${t("k_" + x.kind)} - ${rupees(x.amount)} - ${t(x.paid ? "paid" : "due")}${x.note ? " (" + x.note + ")" : ""}`).join("\n") });
+  }
+  const open = c.questions.filter((q) => !q.done);
+  if (open.length) { blocks.push({ kind: "h", text: t("askTitle") }); blocks.push({ kind: "p", text: open.map((q) => "• " + q.text).join("\n") }); }
+  if (c.notes) { blocks.push({ kind: "h", text: t("notes") }); blocks.push({ kind: "p", text: c.notes }); }
+  const pages = drawPages(blocks, (i, n) => `${t("pdfFoot", nice(today()))}  ${t("pdfPage", i + "/" + n)}`);
+  await hand(await pdfFromCanvases(pages), `case-summary-${c.name.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40) || "case"}.pdf`);
+}
+
+// ---- Home ----
+const quick = (list) => h("div", { class: "quick", role: "group", "aria-label": t("home") }, [
+  ["plus", "qaCase", () => go("#new")],
+  ["calendar", "qaDate", () => caseSheet(list, t("addDate"), dateForm)],
+  ["rupee", "qaMoney", () => caseSheet(list, t("addExpense"), expenseForm)],
+  ["question", "qaAsk", () => caseSheet(list, t("qNew"), askForm)],
+  ["camera", "qaPaper", () => caseSheet(list, t("addPaper"), paperForm)],
+].map(([ic, key, fn]) => h("button", { type: "button", class: "qa", onclick: fn }, h("span", { class: "circle" }, icon(ic)), h("span", {}, t(key)))));
+
+const callLink = (c) => dial(c.lawyerPhone) ? h("a", { class: "pill", href: "tel:" + dial(c.lawyerPhone) }, icon("help"), t("call")) : null;
+
+async function home() {
+  const list = await cases();
+  const up = upcoming(list), next = up[0];
+  const out = [h("div", { class: "greet" }, h("h1", {}, t("hello")), h("p", { class: "muted" }, t("helloNote"))), quick(list)];
+
+  if (!list.length) {
+    out.push(h("section", { class: "hero empty" }, h("small", {}, t("nextDate")), h("strong", {}, t("noDate"))),
+      card(t("firstTitle"), h("p", {}, t("firstBody")), h("a", { class: "btn primary", href: "#new" }, t("newCase"))));
+  } else {
+    out.push(next
+      ? h("section", { class: "hero" }, h("small", {}, t("nextDate")), h("strong", {}, nice(next.date)),
+        h("span", { class: "when" }, [when(next.date), next.what].filter(Boolean).join(" · ")),
+        h("span", { class: "herocase" }, [next.case.name, next.case.court].filter(Boolean).join(" · ")),
+        h("div", { class: "acts" }, h("a", { class: "pill", href: "#case/" + next.case.id }, t("openCase")),
+          h("button", { type: "button", class: "pill", onclick: () => shareDate(next) }, icon("share"), t("share")), callLink(next.case)))
+      : h("section", { class: "hero empty" }, h("small", {}, t("nextDate")), h("strong", {}, t("noDate")),
+        h("div", { class: "acts" }, h("button", { type: "button", class: "pill", onclick: () => caseSheet(list, t("addDate"), dateForm) }, icon("calendar"), t("addDate")))));
+
+    // Hearings that have passed with nothing written down: ask what happened.
+    const asked = list.flatMap((c) => c.dates.filter((d) => !d.outcome && !d.skip && daysTo(d.date) < 0 && daysTo(d.date) >= -45).map((d) => ({ c, d })))
+      .sort((a, b) => b.d.date.localeCompare(a.d.date)).slice(0, 2);
+    for (const { c, d } of asked) out.push(h("section", { class: "card nudge" }, h("h2", {}, t("whatHappened", nice(d.date))), h("p", { class: "muted" }, c.name),
+      h("div", { class: "pair" }, btn(t("addNote"), () => outcomeSheet(c, d), "primary"), btn(t("notNow"), async () => { d.skip = true; await saveCase(c); render(); }))));
+
+    // The two days before a hearing: a short checklist.
+    if (next && daysTo(next.date) <= 2) {
+      const c = next.case, got = c.prep[next.id] || {};
+      out.push(h("section", { class: "card prep" }, h("h2", {}, t("prepTitle")), h("p", { class: "muted small" }, `${t("prepNote")} ${c.name}`),
+        PREP.map((k) => h("label", { class: "row task" }, h("input", { type: "checkbox", checked: got[k] === true, onchange: async (e) => {
+          c.prep[next.id] = { ...got, [k]: e.target.checked }; if (!e.target.checked) delete c.prep[next.id][k]; await saveCase(c); redrawSoon();
+        } }), h("span", { class: "grow" + (got[k] ? " done" : "") }, t(k))))));
+    }
+    // The week before a hearing: the questions still to ask.
+    if (next && daysTo(next.date) <= 7) {
+      const open = next.case.questions.filter((q) => !q.done);
+      if (open.length) out.push(h("a", { class: "card link", href: "#case/" + next.case.id, onclick: () => { caseTab = { id: next.case.id, tab: "ask" }; } },
+        h("h2", {}, t("askTitle")), h("p", { class: "muted" }, t("qOpen", open.length)), open.slice(0, 3).map((q) => h("p", {}, "• " + q.text))));
+    }
+
+    out.push(h("h2", { class: "sec" }, t("yourCases")), ...[...list].sort((a, b) => (upcoming([a])[0]?.date || "9").localeCompare(upcoming([b])[0]?.date || "9")).map(caseCard));
+    const tasks = list.flatMap((c) => c.tasks.filter((x) => !x.done).map((x) => [c, x]));
+    if (tasks.length) out.push(card(t("todo"), tasks.map(([c, x]) => taskRow(c, x, true))));
+  }
+
+  out.push(h("div", { class: "tiles" },
+    h("a", { class: "tile", href: "#words" }, icon("words"), h("strong", {}, t("words")), h("small", {}, t("wordsTile"))),
+    h("a", { class: "tile", href: "#help" }, icon("help"), h("strong", {}, t("helpTitle")), h("small", {}, t("helpTile")))));
+  const day = lawOfTheDay();
+  if (day) out.push(card(t("lotd"), h("div", { class: "row" }, h("span", { class: "chip" }, `${day.act} ${day.num}`), h("strong", { class: "grow" }, day.title)), h("p", {}, day.note), h("small", {}, t("lotdNote")),
+    btn(t("readMore"), () => { lawQuery.q = `${day.act} ${day.num}`; lawQuery.group = ""; go("#laws"); })));
+  if (!native) out.push(card(null, h("a", { class: "btn quiet", href: APK_URL }, t("getAndroid"))));
+  out.push(h("p", { class: "muted small" }, t("about")));
+  return out;
+}
+
+const caseCard = (c) => {
+  const nextDate = upcoming([c])[0];
+  return h("a", { class: "card casecard", href: "#case/" + c.id, onclick: () => { caseTab = { id: c.id, tab: "progress" }; } }, avatar(c),
+    h("span", { class: "grow" }, h("strong", {}, c.name), h("small", {}, [c.court, c.number].filter(Boolean).join(" · ")),
+      h("span", { class: "chips" }, stageName(c) ? h("span", { class: "chip" }, stageName(c)) : null, nextDate ? h("span", { class: "chip hot" }, `${nice(nextDate.date)} · ${when(nextDate.date)}`) : null)));
+};
+
+// One simple note a day, taken from the notes already in the Laws list. The same section shows all day.
+function lawOfTheDay() {
+  const pool = SECTIONS.filter((s) => s.note);
+  return pool.length ? pool[Math.floor(Date.now() / 86400000) % pool.length] : null;
+}
+
+// ---- Cases ----
 async function caseList() {
-  const cases = await all("cases");
+  const list = await cases();
   return [h("h1", {}, t("cases")), h("a", { class: "btn primary", href: "#new" }, t("newCase")),
-    !cases.length ? h("p", { class: "muted" }, t("noCases")) : null,
-    cases.map((c) => h("a", { class: "card link", href: "#case/" + c.id }, h("strong", {}, c.name), h("small", {}, [c.court, c.number].filter(Boolean).join(" · "))))];
+    !list.length ? h("p", { class: "muted" }, t("noCases")) : null, list.map(caseCard)];
 }
 
 async function caseForm(id) {
-  const c = id ? await get("cases", id) : { id: uid(), name: "", court: "", number: "", other: "", lawyer: "", notes: "", dates: [], tasks: [], papers: [] };
+  const c = id ? await getCase(id) : norm({ id: uid(), name: "", court: "", number: "", other: "", lawyer: "", notes: "" });
   if (!c) return caseList();
   return [h("h1", {}, id ? t("edit") : t("newCase")), card(null, form(async (v) => {
-    await saveCase(Object.assign(c, v, { name: v.name.trim() || t("caseName") }));
+    await saveCase(Object.assign(c, v, { name: v.name.trim() || t("caseName"), type: oneOf(v.type, TYPES, "other"), lawyerPhone: str(v.lawyerPhone, 30) }));
+    if (!FLOW[c.type].includes(c.stage)) { c.stage = ""; await saveCase(c); }
     navigator.storage?.persist?.();
+    caseTab = { id: c.id, tab: "progress" };
     go("#case/" + c.id);
   },
-    field(t("caseName"), "name", c.name, "text", { required: true, maxlength: 200 }), field(t("court"), "court", c.court), field(t("number"), "number", c.number),
-    field(t("other"), "other", c.other), field(t("lawyer"), "lawyer", c.lawyer), field(t("notes"), "notes", c.notes, "area"),
+    field(t("caseName"), "name", c.name, "text", { required: true, maxlength: 200 }),
+    select(t("caseType"), "type", TYPES.map((k) => [k, t("type_" + k)]), c.type),
+    field(t("court"), "court", c.court), field(t("number"), "number", c.number),
+    field(t("other"), "other", c.other), field(t("lawyer"), "lawyer", c.lawyer),
+    field(t("lawyerPhone"), "lawyerPhone", c.lawyerPhone, "tel", { inputmode: "tel", maxlength: 30 }),
+    field(t("notes"), "notes", c.notes, "area"),
     h("div", { class: "pair" }, btn(t("save"), null, "primary", "submit"), btn(t("cancel"), () => history.back()))))];
 }
 
+let caseTab = { id: "", tab: "progress" };
+const TABS = [["progress", "progress"], ["dates", "dates"], ["money", "money"], ["papers", "papers"], ["ask", "asking"], ["todo", "todo"]];
+
 async function caseView(id) {
-  const c = await get("cases", id);
+  const c = await getCase(id);
   if (!c) return caseList();
+  if (caseTab.id !== id) caseTab = { id, tab: "progress" };
   const drop = async (list, item) => { if (!confirm(t("delAsk"))) return; c[list] = c[list].filter((x) => x.id !== item.id); await saveCase(c); if (list === "papers") await write("files", (s) => s.delete(item.id)); render(); };
   const x = (list, item) => h("button", { type: "button", class: "x", "aria-label": t("del"), onclick: () => drop(list, item) }, "✕");
-  return [
-    h("h1", {}, c.name),
-    card(null, ["court", "number", "other", "lawyer"].filter((k) => c[k]).map((k) => h("p", {}, h("small", {}, t(k)), c[k])), c.notes ? h("p", { class: "pre" }, h("small", {}, t("notes")), c.notes) : null,
-      h("a", { class: "btn quiet", href: "#edit/" + c.id }, t("edit"))),
-    card(t("dates"), [...c.dates].sort((a, b) => b.date.localeCompare(a.date)).map((d) => { const r = dateRow(d); r.append(x("dates", d)); return r; }),
-      form(async (v) => { c.dates.push({ id: uid(), date: v.date, what: v.what.trim() }); await saveCase(c); render(); },
-        field(t("date"), "date", "", "date", { required: true }), field(t("purpose"), "what", "", "text", { maxlength: 500 }), btn(t("addDate"), null, "primary", "submit"))),
-    card(t("todo"), c.tasks.map((task) => h("div", { class: "row" }, taskRow(c, task), x("tasks", task))),
+  const again = () => render();
+  const nextOne = upcoming([c])[0];
+
+  const panels = {
+    progress: () => {
+      const flow = FLOW[c.type], at = flow.indexOf(c.stage);
+      return [card(t("caseType"), h("div", { class: "seg", role: "group", "aria-label": t("caseType") }, TYPES.map((k) => h("button", { type: "button", "aria-pressed": String(c.type === k), onclick: async () => { c.type = k; if (!FLOW[k].includes(c.stage)) c.stage = ""; await saveCase(c); render(); } }, t("typeShort_" + k))))),
+        card(t("stage"), h("p", { class: "muted small" }, at < 0 ? t("notSet") : at < flow.length - 1 ? t("nextStageIs", t("s_" + flow[at + 1])) : ""),
+          h("ol", { class: "steps" }, flow.map((k, i) => h("li", { class: "step " + (at < 0 ? "" : i < at ? "past" : i === at ? "now" : "") },
+            h("button", { type: "button", "aria-pressed": String(i === at), onclick: async () => { c.stage = k; await saveCase(c); render(); } },
+              h("span", { class: "dot", "aria-hidden": "true" }, i < at ? icon("check") : String(i + 1)),
+              h("span", { class: "txt" }, h("strong", {}, t("s_" + k)), h("small", {}, t("sd_" + k))),
+              i === at ? h("span", { class: "chip" }, t("nowHere")) : null)))),
+          h("p", { class: "muted small" }, t("stageNote")))];
+    },
+    dates: () => {
+      const sorted = [...c.dates].sort((a, b) => a.date.localeCompare(b.date));
+      const row = (d) => { const r = dateRow(d); if (daysTo(d.date) < 0 && !d.outcome) r.querySelector(".grow").append(btn(t("addNote"), () => outcomeSheet(c, d))); r.append(x("dates", d)); return r; };
+      const coming = sorted.filter((d) => daysTo(d.date) >= 0), earlier = sorted.filter((d) => daysTo(d.date) < 0).reverse();
+      return [card(t("allDates"), coming.length ? coming.map(row) : h("p", { class: "muted" }, t("noDates")), dateForm(c, again)),
+        earlier.length ? card(t("pastDates"), earlier.map(row)) : null];
+    },
+    money: () => {
+      const sum = (paid) => c.costs.filter((e) => e.paid === paid).reduce((a, e) => a + e.amount, 0);
+      return [h("div", { class: "pair stats" }, h("div", { class: "card stat" }, h("small", {}, t("totalPaid")), h("strong", {}, rupees(sum(true)))), h("div", { class: "card stat" }, h("small", {}, t("totalDue")), h("strong", {}, rupees(sum(false))))),
+        card(t("money"), c.costs.length ? [...c.costs].sort((a, b) => b.date.localeCompare(a.date)).map((e) => h("div", { class: "row" },
+          h("span", { class: "grow" }, h("strong", {}, rupees(e.amount)), h("small", {}, [t("k_" + e.kind), nice(e.date), e.note].filter(Boolean).join(" · "))),
+          e.paid ? h("span", { class: "chip" }, t("paid")) : btn(t("markPaid"), async () => { e.paid = true; await saveCase(c); render(); }), x("costs", e))) : h("p", { class: "muted" }, t("noMoney")),
+          expenseForm(c, again))];
+    },
+    papers: () => [card(t("keepPapers"), h("p", { class: "muted small" }, t("keepNote")), DOCS.map((k) => h("label", { class: "row task" },
+        h("input", { type: "checkbox", checked: c.have[k] === true, onchange: async (e) => { if (e.target.checked) c.have[k] = true; else delete c.have[k]; await saveCase(c); redrawSoon(); } }),
+        h("span", { class: "grow" + (c.have[k] ? " done" : "") }, t(k))))),
+      card(t("papers"), c.papers.map((p) => h("div", { class: "row" }, h("span", { class: "grow" }, p.name, h("small", {}, t("c_" + (p.cat || "other")))),
+        btn(t("open"), async () => { const f = await get("files", p.id); if (f) await hand(f.blob, p.name); }), x("papers", p))), paperForm(c, again))],
+    ask: () => [card(t("askTitle"), c.questions.length ? c.questions.map((q) => h("div", { class: "q" }, h("div", { class: "row" },
+        h("label", { class: "row task grow" }, h("input", { type: "checkbox", checked: q.done, onchange: async (e) => { q.done = e.target.checked; await saveCase(c); redrawSoon(); } }), h("span", { class: "grow" + (q.done ? " done" : "") }, q.text)), x("questions", q)),
+        h("label", { class: "field" }, h("span", {}, t("qAnswer")), h("textarea", { rows: 2, maxlength: 2000, onchange: async (e) => { q.answer = e.target.value.slice(0, 2000); await saveCase(c); } }, q.answer)))) : h("p", { class: "muted" }, t("qNone")), askForm(c, again))],
+    todo: () => [card(t("todo"), c.tasks.map((task) => h("div", { class: "row" }, taskRow(c, task), x("tasks", task))),
       form(async (v) => { if (!v.text.trim()) return; c.tasks.push({ id: uid(), text: v.text.trim(), done: false }); await saveCase(c); render(); },
-        field(t("task"), "text", "", "text", { required: true, maxlength: 500 }), btn(t("add"), null, "quiet", "submit"))),
-    card(t("papers"), c.papers.map((p) => h("div", { class: "row" }, h("span", { class: "grow" }, p.name),
-      btn(t("open"), async () => { const f = await get("files", p.id); if (f) await hand(f.blob, p.name); }), x("papers", p))),
-      h("label", { class: "field" }, h("span", {}, t("addPaper")), h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, onchange: async (e) => {
-        try {
-          for (const f of e.target.files) {
-            if (!/^image\/|^application\/pdf$/.test(f.type)) { alert(t("badType")); continue; }
-            if (f.size > MAX_FILE) { alert(t("tooBig")); continue; }
-            const pid = uid();
-            await write("files", (s) => s.put({ id: pid, blob: f }));
-            c.papers.push({ id: pid, name: f.name, type: f.type });
-          }
-          await saveCase(c); render();
-        } catch (err) { console.error(err); alert(t("failed")); }
-      } }))),
+        field(t("task"), "text", "", "text", { required: true, maxlength: 500 }), btn(t("add"), null, "quiet", "submit")))],
+  };
+
+  return [
+    h("div", { class: "casehead" }, avatar(c), h("div", { class: "grow" }, h("h1", {}, c.name), h("small", {}, [t("typeShort_" + c.type), c.court, c.number].filter(Boolean).join(" · ")),
+      c.other ? h("small", {}, `${t("other")}: ${c.other}`) : null, c.lawyer ? h("small", {}, `${t("lawyer")}: ${c.lawyer}`) : null)),
+    h("div", { class: "acts" }, callLink(c), nextOne ? h("button", { type: "button", class: "pill", onclick: () => shareDate(nextOne) }, icon("share"), t("share")) : null,
+      h("button", { type: "button", class: "pill", onclick: () => makeSummary(c).catch((e) => { console.error(e); alert(t("failed")); }) }, icon("doc"), t("makePdf")),
+      h("a", { class: "pill", href: "#edit/" + c.id }, icon("edit"), t("edit"))),
+    c.notes ? card(t("notes"), h("p", { class: "pre" }, c.notes)) : null,
+    h("div", { class: "seg scroll", role: "group", "aria-label": c.name }, TABS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(caseTab.tab === k), onclick: () => { caseTab.tab = k; render(); } }, t(label)))),
+    ...panels[caseTab.tab](),
     btn(t("del"), async () => {
       if (!confirm(t("delAsk"))) return;
       await write("files", (s) => c.papers.forEach((p) => s.delete(p.id)));
@@ -243,7 +517,26 @@ function laws() {
   fill();
   return [h("h1", {}, t("laws")),
     h("input", { type: "search", value: lawQuery.q, "aria-label": t("search"), placeholder: t("search"), autocomplete: "off", oninput: (e) => { lawQuery.q = e.target.value; fill(); } }),
-    tabs, h("p", { class: "muted small" }, t("lawWarn", SECTIONS.length)), list];
+    tabs, h("p", { class: "muted small" }, t("lawWarn", SECTIONS.length)), h("a", { class: "btn quiet", href: "#words" }, t("words")), list];
+}
+
+// ---- court words and help ----
+function wordsPage() {
+  const list = h("div", { class: "stack", "aria-live": "polite" });
+  const fill = (q) => {
+    const i = langIndex(), needle = q.trim().toLowerCase();
+    const hits = GLOSSARY.filter(([word, means]) => !needle || word.toLowerCase().includes(needle) || means[i].toLowerCase().includes(needle));
+    list.replaceChildren(...(hits.length ? hits.map(([word, means]) => h("details", { class: "card law" }, h("summary", {}, h("strong", {}, word)), h("p", {}, means[i]))) : [h("p", { class: "muted" }, t("noWord"))]));
+  };
+  fill("");
+  return [h("h1", {}, t("words")), h("p", { class: "muted" }, t("wordsIntro")),
+    h("input", { type: "search", "aria-label": t("wordSearch"), placeholder: t("wordSearch"), autocomplete: "off", oninput: (e) => fill(e.target.value) }), list];
+}
+function helpPage() {
+  return [h("h1", {}, t("helpTitle")), h("p", { class: "muted" }, t("helpIntro")),
+    card(null, HELPS.map(([k, num]) => h("a", { class: "row callrow", href: "tel:" + num }, icon("help"), h("span", { class: "grow" }, t(k)), h("strong", { class: "num" }, num)))),
+    card(t("legalAidTitle"), h("p", {}, t("legalAid"))),
+    h("a", { class: "btn quiet", href: "#words" }, t("words"))];
 }
 
 function settings() {
@@ -279,22 +572,105 @@ function look() {
   root.lang = { hl: "hi-Latn" }[pref("lang", "en")] || pref("lang", "en");
 }
 const go = (hash) => (location.hash === hash ? render() : (location.hash = hash));
-let turn = 0;
+const TABBAR = [["home", "home"], ["cases", "cases"], ["laws", "laws"], ["help", "help"], ["settings", "settings"]];
+// Where each screen sits: the five tabs are side by side; deeper screens open on top of one.
+const LEVEL = { case: 1, new: 1, edit: 1, words: 1 };
+const PARENT = { case: "#cases", new: "#cases", edit: "#cases", words: "#laws" };
+const tabOf = (page) => Math.max(0, TABBAR.findIndex(([k]) => k === ({ new: "cases", edit: "cases", case: "cases", words: "laws" }[page] || page || "home")));
+const wantsMotion = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+let turn = 0, shown = null, stepsInApp = 0;
+
+function buildNav() {
+  const nav = document.getElementById("nav");
+  nav.append(h("span", { class: "ind", "aria-hidden": "true" }), ...TABBAR.map(([k, ic]) =>
+    h("a", { href: "#" + k, "data-k": k }, h("span", { class: "tabic" }, icon(ic)), h("span", { class: "lbl" }))));
+}
+function updateNav(page) {
+  const nav = document.getElementById("nav"), at = tabOf(page);
+  nav.style.setProperty("--i", at);
+  [...nav.querySelectorAll("a")].forEach((a, i) => {
+    a.querySelector(".lbl").textContent = t(a.dataset.k);
+    if (i === at) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const me = document.getElementById("me"), back = document.getElementById("back");
+  me.setAttribute("aria-label", t("settings")); me.toggleAttribute("aria-current", page === "settings"); if (page === "settings") me.setAttribute("aria-current", "page");
+  back.setAttribute("aria-label", t("back"));
+  const deep = !!LEVEL[page];
+  back.hidden = !deep; back.inert = !deep;
+}
+function goBack() {
+  const page = location.hash.slice(1).split("/")[0];
+  if (stepsInApp > 0) history.back(); else location.hash = PARENT[page] || "#home";
+}
+
+// Sections fade and rise as they scroll into view, one after another.
+let seen;
+function revealOnScroll(root) {
+  seen?.disconnect();
+  const items = [...root.children].flatMap((el) => (el.classList.contains("stack") ? [...el.children] : [el])).concat([...root.querySelectorAll(".steps > li")]);
+  seen = new IntersectionObserver((entries) => {
+    const showing = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top || a.boundingClientRect.left - b.boundingClientRect.left);
+    showing.forEach((e, i) => {
+      const el = e.target;
+      el.style.setProperty("--d", Math.min(i, 8) * 60 + "ms");
+      el.classList.add("in");
+      seen.unobserve(el);
+      setTimeout(() => { el.classList.remove("reveal", "in"); el.style.removeProperty("--d"); }, Math.min(i, 8) * 60 + 900);
+    });
+  }, { rootMargin: "0px 0px -6% 0px", threshold: 0.05 });
+  items.forEach((el) => { el.classList.add("reveal"); seen.observe(el); });
+}
+// The next-hearing card leans a little toward the finger.
+function tilt(el) {
+  const reset = () => { el.classList.remove("tilting"); el.style.transform = ""; };
+  el.addEventListener("pointermove", (e) => {
+    if (!wantsMotion()) return;
+    const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+    el.classList.add("tilting");
+    el.style.transform = `perspective(900px) rotateX(${(-y * 8).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg)`;
+  });
+  el.addEventListener("pointerleave", reset); el.addEventListener("pointerup", reset); el.addEventListener("pointercancel", reset);
+}
+
 async function render() {
   const mine = ++turn;
-  const [page, id] = location.hash.slice(1).split("/");
-  const view = page === "cases" ? await caseList() : page === "case" ? await caseView(id) : page === "new" ? await caseForm() : page === "edit" ? await caseForm(id) : page === "laws" ? laws() : page === "settings" ? settings() : await home();
+  const hash = location.hash || "#home";
+  const [page, id] = hash.slice(1).split("/");
+  const view = page === "cases" ? await caseList() : page === "case" ? await caseView(id) : page === "new" ? await caseForm() : page === "edit" ? await caseForm(id)
+    : page === "laws" ? laws() : page === "words" ? wordsPage() : page === "help" ? helpPage() : page === "settings" ? settings() : await home();
   if (mine !== turn) return;
-  const y = scrollY;
-  document.getElementById("main").replaceChildren(...view.flat().filter(Boolean));
-  document.getElementById("nav").replaceChildren(...[["home", "⌂"], ["cases", "▤"], ["laws", "§"], ["settings", "⚙"]].map(([k, icon]) =>
-    h("a", { href: "#" + k, "aria-current": (page || "home") === k ? "page" : false }, h("span", { "aria-hidden": "true" }, icon), t(k))));
-  scrollTo(0, render.hash === location.hash ? y : 0);
-  render.hash = location.hash;
+  const main = document.getElementById("main"), moved = shown !== null && shown.hash !== hash, first = shown === null;
+  // Which way did we go? Deeper = forward, shallower = back, same level = left or right along the tab bar.
+  let dir = "";
+  if (moved) {
+    const from = shown.page, dl = (LEVEL[page] || 0) - (LEVEL[from] || 0);
+    dir = dl > 0 ? "fwd" : dl < 0 ? "back" : tabOf(page) > tabOf(from) ? "right" : tabOf(page) < tabOf(from) ? "left" : "fwd";
+    stepsInApp += dl >= 0 ? 1 : -1; if (stepsInApp < 0) stepsInApp = 0;
+  }
+  const y = scrollY, animate = wantsMotion() && (moved || first);
+  const swap = () => {
+    main.replaceChildren(...view.flat(2).filter(Boolean));
+    main.dataset.anim = animate ? "1" : "0"; main.dataset.dir = dir;
+    updateNav(page);
+    scrollTo(0, moved ? 0 : y);
+    if (animate) revealOnScroll(main);
+    main.querySelectorAll(".hero").forEach(tilt);
+  };
+  document.documentElement.dataset.dir = dir;
+  if (moved && animate && document.startViewTransition) {
+    const vt = document.startViewTransition(swap);
+    await vt.updateCallbackDone.catch(() => {});
+  } else swap();
+  shown = { hash, page };
 }
 
 (async () => {
   look();
+  if (wantsMotion()) document.documentElement.classList.add("anim");
+  if (!document.startViewTransition) document.documentElement.classList.add("no-vt");
+  buildNav();
+  document.getElementById("back").addEventListener("click", goBack);
+  addEventListener("scroll", () => document.querySelector("header").classList.toggle("scrolled", scrollY > 8), { passive: true });
   db = await openDb();
   addEventListener("hashchange", render);
   await render();
