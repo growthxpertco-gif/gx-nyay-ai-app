@@ -99,7 +99,8 @@ const select = (label, name, options, value) =>
   h("label", { class: "field" }, h("span", {}, label), h("select", { name }, options.map(([v, text]) => h("option", { value: v, selected: v === value }, text))));
 const btn = (label, onclick, kind = "quiet", type = "button") => h("button", { type, class: "btn " + kind, onclick }, label);
 const card = (title, ...kids) => h("section", { class: "card" }, title ? h("h2", {}, title) : null, ...kids);
-const form = (onsubmit, ...kids) => h("form", { onsubmit: async (e) => { e.preventDefault(); const f = e.target; try { await onsubmit(Object.fromEntries(new FormData(f)), f); } catch (err) { console.error(err); alert(t("failed")); } } }, ...kids);
+// A second tap while the first is still saving is ignored, so nothing is added twice.
+const form = (onsubmit, ...kids) => h("form", { onsubmit: async (e) => { e.preventDefault(); const f = e.target; if (f.dataset.busy) return; f.dataset.busy = "1"; try { await onsubmit(Object.fromEntries(new FormData(f)), f); } catch (err) { console.error(err); alert(t("failed")); } finally { delete f.dataset.busy; } } }, ...kids);
 const str = (v, max = 5000) => (typeof v === "string" ? v.slice(0, max) : "");
 const dial = (s) => { const d = String(s || "").replace(/[^\d+]/g, "").slice(0, 16); return d.replace(/\D/g, "").length >= 3 ? d : ""; };
 const rupees = (n) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
@@ -168,11 +169,12 @@ async function hand(blob, name) {
   if (native && Filesystem && Share) {
     const data = (await toDataUrl(blob)).split(",")[1];
     const { uri } = await Filesystem.writeFile({ path: name.replace(/[^\p{L}\p{N}._ -]/gu, "_"), data, directory: "CACHE" });
-    await Share.share({ files: [uri] }).catch(() => {}); // closing the share sheet is not an error
+    return Share.share({ files: [uri] }).then(() => true, () => false); // closing the share sheet is not an error
   } else {
     const a = h("a", { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return true;
   }
 }
 async function shareText(text) {
@@ -186,8 +188,7 @@ const shareDate = (d) => shareText(t("shareText", `${nice(d.date)} · ${d.case.n
 async function backup() {
   const files = await Promise.all((await all("files")).map(async (f) => ({ id: f.id, data: await toDataUrl(f.blob) })));
   const blob = new Blob([JSON.stringify({ app: "gx-nyay-ai", version: 2, profile: getProfile(), cases: await all("cases"), files })], { type: "application/json" });
-  await hand(blob, `nyay-backup-${today()}.json`);
-  localStorage.setItem("lastBackup", today());
+  if (await hand(blob, `nyay-backup-${today()}.json`)) localStorage.setItem("lastBackup", today());
 }
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
 const amountOf = (v) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && n > 0 && n <= 1e9 ? n : 0; };
@@ -675,8 +676,10 @@ async function dataPage() {
       stat(t("dataMoney"), count((c) => c.costs.length)), stat(t("dataQs"), count((c) => c.questions.length)), stat(t("dataSpace"), space)),
     card(t("backup"), h("p", { class: "muted" }, t("backupWhy")), h("p", {}, last ? t("lastBackup", nice(last)) : t("noBackup")),
       btn(t("backup"), () => backup().then(render).catch((e) => { console.error(e); alert(t("failed")); }), "primary"),
-      h("label", { class: "field" }, h("span", {}, t("restore")), h("input", { type: "file", accept: ".json,application/json", onchange: (e) => e.target.files[0] && restore(e.target.files[0]).catch(() => alert(t("failed"))) }))),
-    btn(t("eraseAll"), async () => { if (!confirm(t("delAsk"))) return; await write("cases", (s) => s.clear()); await write("files", (s) => s.clear()); await schedule(); go("#home"); }, "danger")];
+      h("label", { class: "field" }, h("span", {}, t("restore")), h("input", { type: "file", onchange: (e) => e.target.files[0] && restore(e.target.files[0]).catch(() => alert(t("failed"))) }))),
+    btn(t("eraseAll"), async () => { if (!confirm(t("delAsk"))) return; await write("cases", (s) => s.clear()); await write("files", (s) => s.clear());
+      ["profile", "readNotes", "lastBackup", "upgradeNote"].forEach((k) => localStorage.removeItem(k));
+      await schedule(); go("#home"); }, "danger")];
 }
 
 function alertsPage() {
@@ -857,7 +860,14 @@ async function render() {
   document.getElementById("back").addEventListener("click", goBack);
   addEventListener("scroll", () => document.querySelector("header").classList.toggle("scrolled", scrollY > 8), { passive: true });
   db = await openDb();
-  addEventListener("hashchange", render);
+  addEventListener("hashchange", () => { document.querySelectorAll("dialog.sheet").forEach((d) => d.close()); render(); });
+  const App = window.Capacitor?.Plugins?.App;
+  if (native && App) App.addListener("backButton", () => {
+    const card = [...document.querySelectorAll("dialog.sheet:not(.leaving)")].pop();
+    if (card) card.close();
+    else if (location.hash && location.hash !== "#home") goBack();
+    else App.exitApp();
+  });
   await render();
   schedule();
   checkForUpdate();
