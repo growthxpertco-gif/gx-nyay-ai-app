@@ -125,15 +125,6 @@ const getProfile = () => {
 };
 const setProfile = (p) => localStorage.setItem("profile", JSON.stringify(p));
 const alertOn = (k) => pref("alert_" + k, "1") === "1";
-const TRIAL_DAYS = 7;
-// The free trial counts from the first time the app was opened. It is kept on the phone only, so it is a guide and not a lock.
-function trial() {
-  let start = localStorage.getItem("trialStart");
-  if (!/^\d{4}-\d\d-\d\d$/.test(start || "") || Number.isNaN(Date.parse(start))) { start = today(); localStorage.setItem("trialStart", start); }
-  const used = Math.max(0, -daysTo(start)), left = Math.max(0, TRIAL_DAYS - used);
-  return { start, used: Math.min(used, TRIAL_DAYS), left, ended: left === 0 };
-}
-const trialText = (tr) => (tr.ended ? t("planEnded") : tr.left === 1 ? `${t("planFree")} · ${t("trialLeft1")}` : t("planChip", tr.left));
 const getRead = () => { try { return new Set(JSON.parse(localStorage.getItem("readNotes") || "[]")); } catch { return new Set(); } };
 const markRead = (ids) => { const r = getRead(); ids.forEach((i) => r.add(i)); localStorage.setItem("readNotes", JSON.stringify([...r].slice(-400))); };
 
@@ -590,17 +581,17 @@ const pickSheet = (title, key, options, fallback) => {
 };
 
 function settings() {
-  const p = getProfile(), tr = trial();
+  const p = getProfile();
   const langName = LANGS[langIndex()][1], lookName = t({ auto: "auto", light: "light", dark: "dark" }[pref("theme", "auto")]);
   const last = localStorage.getItem("lastBackup");
   const status = h("small", { role: "status" });
   return [
     h("h1", {}, t("settings")),
     h("a", { class: "card profilecard", href: "#profile" }, avatar({ name: p.name || "?" }),
-      h("span", { class: "grow" }, h("strong", {}, p.name || t("pAddDetails")), p.phone ? h("small", {}, p.phone) : null, h("span", { class: "planchip" }, trialText(tr))), chevron()),
+      h("span", { class: "grow" }, h("strong", {}, p.name || t("pAddDetails")), p.phone ? h("small", {}, p.phone) : null), chevron()),
     ...group(t("sAccount"),
       srow("user", t("sProfile"), p.name ? "" : t("pAddDetails"), "#profile"),
-      srow("card", t("sPlanRow"), trialText(tr), "#plan"),
+      srow("card", t("sPlanRow"), t("planPrice"), "#plan"),
       srow("bell", t("notifications"), "", "#notifications"),
       srow("bell", t("sAlertsRow"), "", "#alerts")),
     ...group(t("sPrefs"),
@@ -647,21 +638,16 @@ function profilePage() {
       h("p", { class: "muted small", role: "status" }), btn(t("pSave"), null, "primary", "submit")))];
 }
 
+// The app is free. The one thing on sale is a person setting it up with you; no money moves inside the app.
 function planPage() {
-  const tr = trial();
-  const feats = ["f_cases", "f_dates", "f_prep", "f_money", "f_papers", "f_pdf", "f_laws", "f_langs", "f_backup"];
+  const feats = ["s_install", "s_cases", "s_papers", "s_teach", "s_year"];
   return [h("h1", {}, t("planTitle")),
-    card(null, h("small", {}, tr.ended ? t("planEnded") : t("planNow")), h("h2", {}, trialText(tr)),
-      h("progress", { max: TRIAL_DAYS, value: tr.used, "aria-label": trialText(tr) }),
-      h("p", {}, tr.ended ? t("planEndedNote") : t("planNowNote")), h("small", {}, t("trialStarted", nice(tr.start)))),
-    h("section", { class: "card pricecard" }, h("small", {}, t("planPaid")), h("div", { class: "price" }, t("planPrice")), h("p", {}, t("planPaidNote")),
+    card(null, h("h2", {}, t("freeTitle")), h("p", {}, t("freeNote"))),
+    h("section", { class: "card pricecard" }, h("small", {}, t("setupName")), h("div", { class: "price" }, t("planPrice")), h("p", {}, t("setupNote")),
       h("h2", {}, t("planIncl")), feats.map((k) => h("div", { class: "feat" }, icon("check"), h("span", {}, t(k)))),
-      btn(t("planUpgrade"), () => {
-        const note = h("p", { class: "muted", role: "status" }, pref("upgradeNote") === "1" ? t("planNotified") : "");
-        const d = sheet(t("planSoonTitle"), h("p", {}, t("planSoon")), note,
-          btn(t("planNotify"), () => { localStorage.setItem("upgradeNote", "1"); note.textContent = t("planNotified"); }, "primary"), btn(t("close"), () => d.close()));
-      }, "primary")),
-    card(t("billTitle"), h("p", {}, t("billNone")), h("h2", {}, t("billHist")), h("p", { class: "muted" }, t("billNoHist")))];
+      h("p", { class: "muted" }, t("setupTerms")),
+      btn(t("setupAsk"), () => shareText(t("setupMsg")), "primary"), h("small", {}, t("setupHow"))),
+    card(t("billTitle"), h("p", {}, t("billNone")))];
 }
 
 async function dataPage() {
@@ -695,7 +681,7 @@ function aboutPage() {
 
 // ---- notifications: reminders and guidance made from the person's own cases, plus a few built-in tips ----
 async function buildNotes() {
-  const list = await cases(), out = [], profile = getProfile(), tr = trial();
+  const list = await cases(), out = [], profile = getProfile();
   const open = (c, tab) => ({ hash: "#case/" + c.id, caseId: c.id, tab, label: t("openCase") });
   for (const c of list) {
     const sub = c.name;
@@ -719,7 +705,6 @@ async function buildNotes() {
     if (list.length && (!last || daysTo(last) < -30)) out.push({ id: `b-${last || "none"}`, ic: "download", rank: 40, title: t("nBackup"), sub: t("tipLabel"), body: [t("nBackupBody")], go: { hash: "#data", label: t("backup") } });
     if (!profile.name || !profile.phone) out.push({ id: "profile", ic: "user", rank: 45, title: t("nProfile"), sub: t("tipLabel"), body: [t("nProfileBody")], go: { hash: "#profile", label: t("pAddDetails") } });
   }
-  if (tr.ended || tr.left <= 3) out.push({ id: tr.ended ? "t-ended" : `t-${tr.left}`, ic: "card", rank: 50, title: tr.ended ? t("nTrialEnded") : tr.left === 1 ? t("nTrialLast") : t("nTrial", tr.left), sub: t("planTitle"), body: [t("nTrialBody")], go: { hash: "#plan", label: t("planTitle") } });
   if (alertOn("tips")) [["g1", "doc", null], ["g2", "edit", null], ["g3", "help", "#help"], ["g4", "question", null], ["g5", "words", "#words"]].forEach(([k, ic, hash], i) =>
     out.push({ id: k, ic, rank: 100 + i, title: t(k + "t"), sub: t("tipLabel"), body: [t(k + "b")], go: hash ? { hash, label: t(k === "g3" ? "helpTitle" : "words") } : null }));
   return out.sort((a, b) => a.rank - b.rank);

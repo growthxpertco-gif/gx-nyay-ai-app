@@ -122,7 +122,6 @@ input[type="file"] { padding: 10px; }
 .profilecard { display: flex; align-items: center; gap: 14px; padding: 18px 16px; }
 .profilecard .av { width: 60px; height: 60px; font-size: 1.5rem; }
 .profilecard strong { font-size: 1.15rem; }
-.planchip { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px; background: var(--hot-bg); color: var(--hot); font-size: .76rem; font-weight: 800; }
 input.switch { width: 50px; height: 30px; border: 0; border-radius: 999px; background: var(--line) radial-gradient(circle, var(--muted) 0 10px, transparent 11px) no-repeat 3px center / 24px 24px; transition: background-color .25s, background-position .3s var(--spring); }
 input.switch:checked { background-color: var(--accent); background-image: radial-gradient(circle, var(--card) 0 10px, transparent 11px); background-position: calc(100% - 3px) center; background-size: 24px 24px; }
 .notes { padding: 4px 14px; }
